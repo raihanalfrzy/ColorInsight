@@ -78,7 +78,7 @@ class TestApiStatus:
         """Versi API harus sesuai."""
         resp = client.get("/api/status")
         data = json.loads(resp.data)
-        assert data["version"] == "2.0"
+        assert data["version"] == "2.1"
 
 
 # ════════════════════════════════════════════════════════════

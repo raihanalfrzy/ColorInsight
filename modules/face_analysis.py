@@ -3,12 +3,16 @@ ColorInsight — Modul Analisis Wajah dengan OpenCV
 Deteksi wajah server-side menggunakan Haar Cascade
 """
 
+import base64
+import binascii
+import logging
+from io import BytesIO
+
 import cv2
 import numpy as np
-import base64
-from io import BytesIO
-from PIL import Image
-import logging
+from PIL import Image, UnidentifiedImageError
+
+import config
 
 logger = logging.getLogger(__name__)
 
@@ -30,20 +34,36 @@ def _get_cascade() -> cv2.CascadeClassifier:
 def decode_base64_image(base64_str: str) -> np.ndarray:
     """
     Konversi gambar base64 (dari browser) ke numpy array (BGR, format OpenCV).
+
+    Melempar ValueError kalau datanya bukan gambar — pemanggil membedakan
+    kesalahan input pengguna (400) dari kesalahan server (500).
     """
     # Hapus prefix data URL jika ada (e.g., "data:image/jpeg;base64,")
+    if not isinstance(base64_str, str) or not base64_str:
+        raise ValueError("data gambar kosong")
+
     if "," in base64_str:
         base64_str = base64_str.split(",", 1)[1]
 
-    img_bytes = base64.b64decode(base64_str)
-    pil_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+    # Buang spasi/baris baru (sebagian klien mengirim base64 terpotong per baris)
+    base64_str = "".join(base64_str.split())
 
-    # Resize jika terlalu besar (optimasi performa)
-    max_size = 1024
+    try:
+        img_bytes = base64.b64decode(base64_str, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("encoding base64 tidak valid") from exc
+
+    try:
+        pil_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ValueError("format file tidak dikenali (pakai JPG/PNG/WEBP)") from exc
+
+    # Resize jika terlalu besar (optimasi performa) — batas dari config
+    max_size = config.MAX_IMAGE_SIZE
     w, h = pil_img.size
     if max(w, h) > max_size:
         ratio = max_size / max(w, h)
-        pil_img = pil_img.resize((int(w * ratio), int(h * ratio)), Image.LANCZOS)
+        pil_img = pil_img.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.LANCZOS)
 
     # PIL (RGB) → NumPy → OpenCV (BGR)
     img_array = np.array(pil_img)

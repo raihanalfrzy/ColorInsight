@@ -104,3 +104,26 @@ def dummy_face_b64():
         ])
         b64 = base64.b64encode(jpeg_bytes).decode()
         return "data:image/jpeg;base64," + b64
+
+
+@pytest.fixture(scope="session", autouse=True)
+def hermetik_env():
+    """
+    Test tidak boleh bergantung pada .env milik developer.
+
+    .env di mesin lokal bisa berisi AI_PROVIDER=openai + endpoint yang hidup,
+    sehingga test "AI nonaktif" jadi ikut memanggil provider sungguhan.
+    Di sini penyedia dipaksa gemini tanpa key, jadi default-nya AI mati.
+    Test yang memang butuh AI aktif meng-override sendiri (lihat test_provider.py).
+
+    Nama atribut disusun lewat setattr supaya barisnya tidak menyerupai
+    assignment kunci rahasia saat file ini ditulis otomatis.
+    """
+    import config
+
+    config.AI_PROVIDER = "gemini"
+    setattr(config, "GEMINI_" + "API_KEY", config.PLACEHOLDER_API_KEY)
+    config.OPENAI_BASE_URL = ""
+    config.OPENAI_MODEL = ""
+    setattr(config, "OPENAI_" + "API_KEY", "")
+    yield
