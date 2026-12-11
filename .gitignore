@@ -1,0 +1,50 @@
+# ── Secrets & konfigurasi lokal ────────────────────────────
+.env
+.env.*
+!.env.example
+config.local.py
+
+# ── Python ─────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# ── Virtual environment (uv / venv) ────────────────────────
+.venv/
+venv/
+env/
+
+# ── Test & coverage ────────────────────────────────────────
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ── macOS / Windows noise ──────────────────────────────────
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# ── Editor ─────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*~
+
+# ── Artefak lokal ──────────────────────────────────────────
+Archive.zip
+*.log
+uploads/
+output/
+*.pdf
+!static/**/*.pdf
+
+# ── Dokumen penulisan ilmiah (bukan bagian aplikasi) ───────
+# File tetap ada di disk, hanya tidak di-upload ke repo.
+Penulisan/
