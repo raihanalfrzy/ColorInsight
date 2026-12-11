@@ -1,0 +1,31 @@
+# ── docker compose untuk ColorInsight ─────────────────────────────────────
+# Pakai:  docker compose up -d --build
+# Catatan penting: kalau AI_PROVIDER=openai dan 9router berjalan DI MESIN HOST,
+# alamat 127.0.0.1 di dalam container menunjuk ke container itu sendiri.
+# Karena itu OPENAI_BASE_URL di-override ke host.docker.internal di bawah.
+
+services:
+  colorinsight:
+    build: .
+    image: colorinsight:local
+    container_name: colorinsight
+    env_file:
+      - .env
+    environment:
+      # Override untuk akses 9router di host (Linux: butuh extra_hosts di bawah)
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL_DOCKER:-http://host.docker.internal:20128/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-hermes-aux}
+      OPENAI_TIMEOUT: "90"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "5051:8000"
+    restart: unless-stopped
+    # Ukuran nyata: ~140 MB RSS per worker. 768m memberi ruang lega.
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
