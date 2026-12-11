@@ -189,6 +189,30 @@
       width: 18px; border-radius: 3px;
       background: var(--brand-primary);
     }
+
+    /* ── Navbar di layar sempit ──────────────────────────────────────────
+       Logo + pill status AI + theme toggle + hamburger lebih lebar dari
+       viewport 390px, sehingga hamburger terdorong keluar layar (menu mobile
+       tidak bisa dibuka). Di sini item yang tidak penting disembunyikan dan
+       logo diizinkan menyusut. Aturan ini harus di file ini (bukan styles.css)
+       karena inline style menang atas stylesheet eksternal. */
+    @media (max-width: 600px) {
+      .nav-inner { padding: 0 12px; gap: 8px; }
+      .nav-page-indicator { display: none; }
+      .nav-logo { min-width: 0; flex: 0 1 auto; }
+      .nav-logo span {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .ai-status-pill { padding: 5px 10px; font-size: .7rem; flex-shrink: 0; }
+      .theme-toggle, .nav-hamburger { width: 40px; height: 40px; flex-shrink: 0; }
+    }
+
+    /* Di bawah 430px, label "AI Nonaktif" memakan ruang sehingga nama aplikasi
+       terpotong. Sisakan titik statusnya saja (keterangan tetap di title). */
+    @media (max-width: 430px) {
+      .ai-status-text { display: none; }
+      .ai-status-pill { padding: 6px 8px; }
+    }
   </style>
 </head>
 <body>
@@ -196,8 +220,12 @@
   <!-- Real-time Indicator -->
   <div id="realtime-indicator">🔄 Real-time • <span id="realtime-time">--:--</span></div>
 
-  <!-- Pass AI enabled status to JS -->
-  <script>window.AI_ENABLED = {{ ai_enabled | tojson }};</script>
+  <!-- Pass konfigurasi server ke JS (dari config.py) -->
+  <script>
+    window.AI_ENABLED = {{ ai_enabled | tojson }};
+    window.AI_PROVIDER_LABEL = {{ ai_provider_label | tojson }};
+    window.REALTIME_INTERVAL_MS = {{ realtime_interval_ms | int }};
+  </script>
 
   <!-- ── Navbar ── -->
   <nav class="navbar" id="navbar">
@@ -223,11 +251,11 @@
           <span class="icon-moon">🌙</span>
           <span class="icon-sun">☀️</span>
         </button>
-        <div class="ai-status-pill">
+        <div class="ai-status-pill" title="{% if ai_enabled %}{{ ai_provider_label }} aktif{% else %}{{ ai_provider_label }} nonaktif{% endif %}">
           {% if ai_enabled %}
-            <span style="color:#6ec98e">🟢</span> AI Aktif
+            <span style="color:#6ec98e">🟢</span><span class="ai-status-text"> AI Aktif</span>
           {% else %}
-            <span style="color:#e08080">🔴</span> AI Nonaktif
+            <span style="color:#e08080">🔴</span><span class="ai-status-text"> AI Nonaktif</span>
           {% endif %}
         </div>
         <!-- Hamburger (mobile only) -->
@@ -383,7 +411,7 @@
               <p class="ai-feature-desc">Array piksel kulit diproses NumPy untuk ekstraksi warna kulit yang akurat. Konversi RGB → HSL menggunakan Python colorsys.</p>
             </div>
             <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">✨ Gemini Python SDK</div>
+              <div class="ai-badge">✨ {{ ai_provider_label }} Python SDK</div>
               <div class="ai-feature-icon">🤖</div>
               <div class="ai-feature-title">google-generativeai</div>
               <p class="ai-feature-desc">AI dipanggil via Python SDK resmi Google — lebih aman (API key tidak exposed ke browser) dan lebih powerful untuk multimodal.</p>
@@ -398,7 +426,7 @@
               <div class="ai-badge">🔒 Aman</div>
               <div class="ai-feature-icon">🛡️</div>
               <div class="ai-feature-title">API Key Aman di Server</div>
-              <p class="ai-feature-desc">API Key Gemini disimpan hanya di <code>config.py</code> server — tidak pernah terekspos ke browser atau pengguna.</p>
+              <p class="ai-feature-desc">Kredensial AI disimpan di <code>.env</code> server (bukan di kode) — tidak pernah terekspos ke browser atau pengguna.</p>
             </div>
           </div>
         </div>
@@ -436,7 +464,7 @@
           <div class="text-center animate-on-scroll" style="margin-bottom:var(--space-2xl)">
             <div class="section-label">Halaman 2 — Analisis</div>
             <h2 class="section-title">Temukan Tipe Warnamu</h2>
-            <p class="section-subtitle">Kamera real-time → Python OpenCV → Gemini AI → Hasilmu</p>
+            <p class="section-subtitle">Kamera real-time → Python OpenCV → {{ ai_provider_label }} → Hasilmu</p>
           </div>
 
           <div class="upload-wrapper">
@@ -693,10 +721,10 @@
               <div id="makeup-content"></div>
               <div style="margin-top:var(--space-xl)">
                 {% if ai_enabled %}
-                <button class="btn btn-primary" id="ai-makeup-btn" style="width:100%;justify-content:center"><span>🤖</span> Rekomendasi Makeup dari Gemini AI</button>
+                <button class="btn btn-primary" id="ai-makeup-btn" style="width:100%;justify-content:center"><span>🤖</span> Rekomendasi Makeup dari {{ ai_provider_label }}</button>
                 {% else %}
                 <div class="glass-card" style="padding:var(--space-lg);text-align:center;color:var(--text-muted)">
-                  🔴 Fitur AI nonaktif. Konfigurasi GEMINI_API_KEY di <code>config.py</code> untuk mengaktifkan.
+                  🔴 Fitur AI nonaktif. Isi kredensial di <code>.env</code> (lihat <code>.env.example</code>) untuk mengaktifkan.
                 </div>
                 {% endif %}
                 <div id="makeup-ai-output" class="hidden" style="margin-top:var(--space-lg)"></div>
@@ -719,16 +747,16 @@
 
             <div class="tab-panel" data-tab-panel="ai-advisor">
               <div class="glass-card" style="margin-bottom:var(--space-xl)">
-                <div class="ai-badge">✨ Gemini AI + Python SDK</div>
+                <div class="ai-badge">✨ {{ ai_provider_label }} + Python SDK</div>
                 <h3 style="font-size:1.2rem;font-weight:700;margin-bottom:var(--space-sm)">Advisor Personal Color AI</h3>
                 <p style="font-size:.9rem;color:var(--text-secondary);margin-bottom:var(--space-lg)">
-                  Gemini AI menganalisis fotomu dan memberikan saran gaya mendalam dalam Bahasa Indonesia — diproses oleh Python di server.
+                  {{ ai_provider_label }} menganalisis fotomu dan memberikan saran gaya mendalam dalam Bahasa Indonesia — diproses oleh Python di server.
                 </p>
                 {% if ai_enabled %}
                 <button class="btn btn-primary" id="ai-analyze-btn" style="width:100%;justify-content:center"><span>🤖</span> Analisis dengan AI</button>
                 {% else %}
                 <div style="padding:var(--space-lg);text-align:center;color:var(--text-muted)">
-                  🔴 Konfigurasi <code>GEMINI_API_KEY</code> di <code>config.py</code> untuk fitur ini.
+                  🔴 Konfigurasi AI di <code>.env</code> untuk fitur ini.
                 </div>
                 {% endif %}
                 <div id="ai-advisor-output" style="margin-top:var(--space-lg)"></div>
@@ -737,7 +765,7 @@
               <div class="outfit-checker">
                 <div class="ai-badge">🔥 Penilai Outfit</div>
                 <h3 style="font-size:1.1rem;font-weight:700;margin-bottom:var(--space-sm)">Nilai Outfitmu</h3>
-                <p style="font-size:.875rem;color:var(--text-secondary);margin-bottom:var(--space-lg)">Unggah foto outfitmu — Python + Gemini AI akan menilai kesesuaiannya.</p>
+                <p style="font-size:.875rem;color:var(--text-secondary);margin-bottom:var(--space-lg)">Unggah foto outfitmu — Python + {{ ai_provider_label }} akan menilai kesesuaiannya.</p>
                 <div class="outfit-upload-area" id="outfit-dropzone">
                   <input type="file" id="outfit-input" accept="image/*" style="display:none">
                   <div style="font-size:2rem;margin-bottom:var(--space-sm)">👗</div>
@@ -774,9 +802,9 @@
       <div class="chat-message ai">
         <div class="msg-bubble">
           Halo! Saya ColorAI 🎨<br><br>
-          Saya adalah asisten personal color berbasis Python + Gemini AI. Analisis warnamu dulu, lalu tanya apa saja!<br><br>
+          Saya adalah asisten personal color berbasis Python + {{ ai_provider_label }}. Analisis warnamu dulu, lalu tanya apa saja!<br><br>
           {% if not ai_enabled %}
-          <em style="color:var(--text-muted);font-size:.8rem">⚠️ Fitur AI belum aktif. Konfigurasi API key di config.py.</em>
+          <em style="color:var(--text-muted);font-size:.8rem">⚠️ Fitur AI belum aktif. Isi kredensial di .env.</em>
           {% else %}
           <em style="color:var(--text-muted);font-size:.8rem">Semua jawaban dalam Bahasa Indonesia 🇮🇩</em>
           {% endif %}

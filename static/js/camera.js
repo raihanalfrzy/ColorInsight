@@ -11,9 +11,13 @@ const CI = {
   facingMode: "user",
   realtimeTimer: null,
   realtimeActive: false,
+  realtimeBusy: false,
   chatHistory: [],
   capturedB64: null,
 };
+
+// Interval mode real-time, dikirim dari config.py lewat template.
+const REALTIME_INTERVAL_MS = Number(window.REALTIME_INTERVAL_MS) || 3000;
 
 // ── Referensi DOM (diinisialisasi setelah DOM siap) ────────────────────────
 let video, overlay, placeholder, statusBar, captureImg, capBox, analyzeBtn;
@@ -182,10 +186,10 @@ function startRealtime() {
   const btn = document.getElementById("btn-realtime");
   if (btn) { btn.textContent = "⚡ Mode Real-time: ON"; btn.classList.add("active"); }
   setStatus("Mode real-time aktif — analisis otomatis...", "realtime");
-  showToast("Mode real-time aktif! Analisis setiap 3 detik 🔄", "info");
+  showToast(`Mode real-time aktif! Analisis setiap ${Math.round(REALTIME_INTERVAL_MS / 1000)} detik 🔄`, "info");
 
   runRealtime();
-  CI.realtimeTimer = setInterval(runRealtime, 3000);
+  CI.realtimeTimer = setInterval(runRealtime, REALTIME_INTERVAL_MS);
 }
 
 function stopRealtime() {
@@ -198,11 +202,21 @@ function stopRealtime() {
 
 async function runRealtime() {
   if (!CI.cameraActive || !video || !video.videoWidth) return;
+  // Jangan tumpuk request: analisis bisa lebih lama dari interval, dan request
+  // yang menumpuk bikin server (dan kuota Gemini) kelebihan beban.
+  if (CI.realtimeBusy) return;
+
   const b64 = captureFrame();
   if (!b64) return;
+
+  CI.realtimeBusy = true;
   try {
     await sendToAnalyze(b64, true);
-  } catch (_) { /* abaikan error real-time */ }
+  } catch (_) {
+    /* abaikan error real-time */
+  } finally {
+    CI.realtimeBusy = false;
+  }
 }
 
 // ── Kirim Gambar ke Flask Server ───────────────────────────────────────────
@@ -443,11 +457,23 @@ function renderFashion(f) {
 function renderCelebrities(celebs, season) {
   const el = document.getElementById("celebrity-grid");
   if (!el) return;
-  el.innerHTML = celebs.map(c => `
+
+  // AI bisa gagal/kuota habis: tampilkan keadaan kosong yang jujur, bukan
+  // kartu "AI Error" palsu seperti versi sebelumnya.
+  const list = Array.isArray(celebs) ? celebs.filter(c => c && c.name) : [];
+  if (!list.length) {
+    const hint = window.AI_ENABLED
+      ? "Daftar selebriti belum tersedia — coba analisis ulang sebentar lagi."
+      : "Aktifkan Gemini AI (GEMINI_API_KEY di .env) untuk mengisi bagian ini.";
+    el.innerHTML = `<div style="grid-column:1/-1;padding:var(--space-lg);text-align:center;color:var(--text-muted);font-size:.875rem">${hint}</div>`;
+    return;
+  }
+
+  el.innerHTML = list.map(c => `
     <div class="celebrity-card">
-      <div class="celebrity-avatar" style="background:linear-gradient(135deg,${season.accent_color},rgba(255,255,255,0.05))">${c.emoji}</div>
-      <div class="celebrity-name">${c.name}</div>
-      <div class="celebrity-origin">${c.origin}</div>
+      <div class="celebrity-avatar" style="background:linear-gradient(135deg,${escapeHtml(season.accent_color)},rgba(255,255,255,0.05))">${escapeHtml(c.emoji || "🧑")}</div>
+      <div class="celebrity-name">${escapeHtml(c.name)}</div>
+      <div class="celebrity-origin">${escapeHtml(c.origin || "")}</div>
     </div>`).join("");
 }
 
@@ -457,6 +483,7 @@ async function callAiEndpoint(endpoint, body, outputId, btnId, loadingText) {
   const out = document.getElementById(outputId);
   if (!out) return;
 
+  const originalLabel = btn ? btn.innerHTML : "";
   if (btn) { btn.disabled = true; btn.innerHTML = `<div class="loading-dots"><span></span><span></span><span></span></div> ${loadingText}`; }
   out.classList.remove("hidden");
   out.innerHTML = `<div class="loading-row"><div class="spinner"></div><span>${loadingText}</span></div>`;
@@ -467,21 +494,22 @@ async function callAiEndpoint(endpoint, body, outputId, btnId, loadingText) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error || "Gagal");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
     out.innerHTML = `<div class="gemini-analysis-card"><div class="gemini-text">${formatAiText(data.result)}</div></div>`;
   } catch (e) {
-    out.innerHTML = `<div style="color:#e08080;padding:var(--space-lg)">❌ ${e.message}</div>`;
+    out.innerHTML = `<div style="color:#e08080;padding:var(--space-lg)">❌ ${escapeHtml(e.message)}</div>`;
+  } finally {
+    // Kembalikan label tombol seperti semula (versi lama meninggalkan spinner).
+    if (btn) { btn.disabled = false; btn.innerHTML = originalLabel; }
   }
-
-  if (btn) { btn.disabled = false; }
 }
 
 async function autoAiStyle(b64) {
   await callAiEndpoint(
     "/api/ai/style",
     { image: "data:image/jpeg;base64," + b64 },
-    "ai-advisor-output", "ai-analyze-btn", "Gemini AI sedang menganalisis fotomu..."
+    "ai-advisor-output", "ai-analyze-btn", `${window.AI_PROVIDER_LABEL || "AI"} sedang menganalisis fotomu...`
   );
   const btn = document.getElementById("ai-analyze-btn");
   if (btn) btn.innerHTML = "<span>🤖</span> Analisis Ulang dengan AI";
@@ -531,6 +559,8 @@ function initOutfit() {
 }
 
 // ── Chat ───────────────────────────────────────────────────────────────────
+const CHAT_HISTORY_MAX = 10; // pasangan giliran yang dikirim ulang ke server
+
 async function sendChat() {
   const input    = document.getElementById("chat-input");
   const messages = document.getElementById("chat-messages");
@@ -538,7 +568,7 @@ async function sendChat() {
   if (!msg || !input || !messages) return;
   input.value = "";
 
-  appendMsg(messages, msg, "user");
+  appendMsg(messages, escapeHtml(msg), "user");
   const thinking = appendMsg(messages, `<div class="loading-dots"><span></span><span></span><span></span></div>`, "ai");
 
   try {
@@ -547,21 +577,32 @@ async function sendChat() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ message: msg, history: CI.chatHistory }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    // 400 = ditolak guard rail (pesan kosong / terlalu panjang / terindikasi
+    // prompt injection). Tampilkan alasannya apa adanya kepada pengguna.
+    const reply = (!res.ok && typeof data.error === "string" && data.error.trim())
+      ? data.error
+      : (typeof data.reply === "string" && data.reply.trim())
+        ? data.reply
+        : "Maaf, saya belum bisa menjawab sekarang. Coba lagi ya!";
     CI.chatHistory.push({ role: "user",  content: msg });
-    CI.chatHistory.push({ role: "model", content: data.reply });
+    CI.chatHistory.push({ role: "model", content: reply });
+    // Jaga riwayat tetap pendek: tanpa ini payload chat tumbuh terus.
+    CI.chatHistory = CI.chatHistory.slice(-CHAT_HISTORY_MAX * 2);
     thinking.remove();
-    appendMsg(messages, data.reply, "ai");
+    appendMsg(messages, formatAiText(reply), "ai");
   } catch (e) {
     thinking.remove();
     appendMsg(messages, "Maaf, terjadi kesalahan. Coba lagi ya!", "ai");
   }
 }
 
-function appendMsg(container, text, role) {
+function appendMsg(container, html, role) {
   const div = document.createElement("div");
   div.className = `chat-message ${role}`;
-  div.innerHTML = `<div class="msg-bubble">${text}</div>`;
+  // `html` sudah di-escape oleh pemanggil (escapeHtml / formatAiText), kecuali
+  // indikator loading yang memang markup statis.
+  div.innerHTML = `<div class="msg-bubble">${html}</div>`;
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   return div;
@@ -627,10 +668,18 @@ function hideResultSkeleton() {
 }
 
 // ── Utility ────────────────────────────────────────────────────────────────
+/** Escape HTML sebelum masuk innerHTML (teks dari model AI / input pengguna). */
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
 function formatAiText(text) {
-  return text
-    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\n\n/g, "<br><br>")
+  // Escape dulu, baru terapkan penanda **tebal** dan baris baru.
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/gs, "<strong>$1</strong>")
+    .replace(/\n{2,}/g, "<br><br>")
     .replace(/\n/g, "<br>");
 }
 
@@ -673,7 +722,7 @@ document.addEventListener("DOMContentLoaded", () => {
     callAiEndpoint(
       "/api/ai/style",
       { image: "data:image/jpeg;base64," + CI.capturedB64 },
-      "ai-advisor-output", "ai-analyze-btn", "Gemini AI sedang menganalisis fotomu..."
+      "ai-advisor-output", "ai-analyze-btn", `${window.AI_PROVIDER_LABEL || "AI"} sedang menganalisis fotomu...`
     );
   });
 

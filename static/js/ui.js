@@ -9,7 +9,9 @@ function showToast(message, type = "info", duration = 3500) {
   if (!container) {
     container = Object.assign(document.createElement("div"), { className: "toast-container" });
     Object.assign(container.style, {
-      position: "fixed", top: "24px", right: "24px",
+      // Di layar sempit, navbar lebih tinggi — toast diturunkan supaya tidak
+      // menutupi logo dan tombol menu.
+      position: "fixed", top: innerWidth <= 600 ? "84px" : "24px", right: "24px",
       display: "flex", flexDirection: "column", gap: "10px",
       zIndex: "9999", pointerEvents: "none",
     });
@@ -25,7 +27,11 @@ function showToast(message, type = "info", duration = 3500) {
   const toast = document.createElement("div");
   Object.assign(toast.style, {
     display: "flex", alignItems: "center", gap: "12px",
-    padding: "14px 20px", background: colors[type] || colors.info,
+    padding: "14px 20px",
+    // Latar solid + tint transparan di atasnya: teks tetap terbaca di atas
+    // konten yang ramai (sebelumnya hanya tint 0.15 sehingga tembus pandang).
+    backgroundColor: "#17141b",
+    backgroundImage: `linear-gradient(${colors[type] || colors.info}, ${colors[type] || colors.info})`,
     border: "1px solid rgba(255,255,255,0.1)", borderRadius: "12px",
     backdropFilter: "blur(20px)", fontFamily: "Outfit,sans-serif", fontSize: "0.9rem",
     color: "#f0ecf8", pointerEvents: "all", maxWidth: "340px",
@@ -218,8 +224,7 @@ function closeMobileNav() {
   document.body.style.overflow = "";
 }
 
-// Unlock mobile hasil link too when result is available
-const _origUnlockResult = window.unlockResultPage;
+// Unlock "Hasilku" di menu mobile saat hasil sudah tersedia
 window.unlockMobileNav = function() {
   const mobileHasil = document.getElementById("mobile-nav-hasil");
   if (mobileHasil) {
@@ -230,8 +235,12 @@ window.unlockMobileNav = function() {
 
 // ── Ripple Effect ─────────────────────────────────────────────────────────
 function addRippleEffect() {
-  document.querySelectorAll(".btn, .btn-cam").forEach(btn => {
-    btn.addEventListener("pointerdown", function(e) {
+  // Satu helper dengan penanda `_rippleAttached`, supaya tombol yang sama tidak
+  // dapat dua listener (versi lama memasang dua kali → ripple dobel).
+  const attach = btn => {
+    if (btn._rippleAttached) return;
+    btn._rippleAttached = true;
+    btn.addEventListener("pointerdown", function (e) {
       const rect = this.getBoundingClientRect();
       const size = Math.max(rect.width, rect.height) * 2;
       const x = e.clientX - rect.left - size / 2;
@@ -240,38 +249,18 @@ function addRippleEffect() {
       const ripple = document.createElement("span");
       ripple.className = "ripple";
       Object.assign(ripple.style, {
-        width: size + "px",
-        height: size + "px",
-        left: x + "px",
-        top: y + "px",
+        width: size + "px", height: size + "px",
+        left: x + "px", top: y + "px",
       });
 
       this.appendChild(ripple);
       setTimeout(() => ripple.remove(), 600);
     });
-  });
+  };
 
-  // Also attach to dynamically created buttons after a short delay
-  setTimeout(() => {
-    document.querySelectorAll(".btn, .btn-cam").forEach(btn => {
-      if (btn._rippleAttached) return;
-      btn._rippleAttached = true;
-      btn.addEventListener("pointerdown", function(e) {
-        const rect = this.getBoundingClientRect();
-        const size = Math.max(rect.width, rect.height) * 2;
-        const x = e.clientX - rect.left - size / 2;
-        const y = e.clientY - rect.top  - size / 2;
-        const ripple = document.createElement("span");
-        ripple.className = "ripple";
-        Object.assign(ripple.style, {
-          width: size + "px", height: size + "px",
-          left: x + "px", top: y + "px",
-        });
-        this.appendChild(ripple);
-        setTimeout(() => ripple.remove(), 600);
-      });
-    });
-  }, 1500);
+  document.querySelectorAll(".btn, .btn-cam").forEach(attach);
+  // Tombol yang baru muncul belakangan (setelah render hasil / tab lain)
+  setTimeout(() => document.querySelectorAll(".btn, .btn-cam").forEach(attach), 1500);
 }
 
 // ── Animate Counter ───────────────────────────────────────────────────────
