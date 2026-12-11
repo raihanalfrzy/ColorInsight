@@ -1,0 +1,1 @@
+"""ColorInsight modules package."""

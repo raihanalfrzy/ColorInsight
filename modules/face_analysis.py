@@ -1,0 +1,184 @@
+"""
+ColorInsight — Modul Analisis Wajah dengan OpenCV
+Deteksi wajah server-side menggunakan Haar Cascade
+"""
+
+import cv2
+import numpy as np
+import base64
+from io import BytesIO
+from PIL import Image
+import logging
+
+logger = logging.getLogger(__name__)
+
+# Load Haar Cascade untuk deteksi wajah
+_face_cascade = None
+
+def _get_cascade() -> cv2.CascadeClassifier:
+    global _face_cascade
+    if _face_cascade is None:
+        # OpenCV sudah include haarcascade secara built-in
+        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        _face_cascade = cv2.CascadeClassifier(cascade_path)
+        if _face_cascade.empty():
+            raise RuntimeError("Gagal memuat Haar Cascade. Pastikan opencv-python terinstall.")
+        logger.info("Haar Cascade berhasil dimuat.")
+    return _face_cascade
+
+
+def decode_base64_image(base64_str: str) -> np.ndarray:
+    """
+    Konversi gambar base64 (dari browser) ke numpy array (BGR, format OpenCV).
+    """
+    # Hapus prefix data URL jika ada (e.g., "data:image/jpeg;base64,")
+    if "," in base64_str:
+        base64_str = base64_str.split(",", 1)[1]
+
+    img_bytes = base64.b64decode(base64_str)
+    pil_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+
+    # Resize jika terlalu besar (optimasi performa)
+    max_size = 1024
+    w, h = pil_img.size
+    if max(w, h) > max_size:
+        ratio = max_size / max(w, h)
+        pil_img = pil_img.resize((int(w * ratio), int(h * ratio)), Image.LANCZOS)
+
+    # PIL (RGB) → NumPy → OpenCV (BGR)
+    img_array = np.array(pil_img)
+    bgr_array = img_array[:, :, ::-1].copy()
+    return bgr_array
+
+
+def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
+    """
+    Deteksi wajah dalam gambar dan ekstrak sampel warna kulit.
+
+    Returns:
+        dict dengan:
+            - detected (bool): apakah wajah terdeteksi
+            - face_box (dict|None): koordinat bounding box wajah {x, y, w, h}
+            - skin_region (np.ndarray): region gambar untuk analisis warna kulit
+            - annotated_b64 (str): gambar anotasi dalam base64 PNG
+    """
+    cascade = _get_cascade()
+    gray = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2GRAY)
+    h_img, w_img = bgr_image.shape[:2]
+
+    # Deteksi wajah
+    faces = cascade.detectMultiScale(
+        gray,
+        scaleFactor=1.1,
+        minNeighbors=4,
+        minSize=(60, 60),
+        flags=cv2.CASCADE_SCALE_IMAGE,
+    )
+
+    annotated = bgr_image.copy()
+    face_box = None
+    skin_region = None
+
+    if len(faces) > 0:
+        # Ambil wajah terbesar
+        face = max(faces, key=lambda f: f[2] * f[3])
+        x, y, w, h = face
+        face_box = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+
+        # Gambar bounding box
+        cv2.rectangle(annotated, (x, y), (x + w, y + h), (201, 125, 110), 3)
+
+        # Sudut dekoratif
+        corner_len = 20
+        corner_color = (255, 255, 255)
+        corner_thick = 3
+        pts = [
+            ((x, y), (x + corner_len, y), (x, y + corner_len)),
+            ((x + w, y), (x + w - corner_len, y), (x + w, y + corner_len)),
+            ((x, y + h), (x + corner_len, y + h), (x, y + h - corner_len)),
+            ((x + w, y + h), (x + w - corner_len, y + h), (x + w, y + h - corner_len)),
+        ]
+        for (ox, oy), (ax, ay), (bx, by) in pts:
+            cv2.line(annotated, (ox, oy), (ax, ay), corner_color, corner_thick)
+            cv2.line(annotated, (ox, oy), (bx, by), corner_color, corner_thick)
+
+        # Sampel area kulit: dahi + pipi (40% atas dari bounding box)
+        skin_y1 = max(0, y + int(h * 0.1))
+        skin_y2 = min(h_img, y + int(h * 0.5))
+        skin_x1 = max(0, x + int(w * 0.15))
+        skin_x2 = min(w_img, x + int(w * 0.85))
+        skin_region = bgr_image[skin_y1:skin_y2, skin_x1:skin_x2]
+
+        # Titik landmark sederhana (grid 3x3 di area wajah)
+        for gy in [0.25, 0.5, 0.7]:
+            for gx in [0.25, 0.5, 0.75]:
+                px = int(x + w * gx)
+                py = int(y + h * gy)
+                cv2.circle(annotated, (px, py), 3, (201, 125, 110), -1)
+
+    else:
+        # Tidak ada wajah — sampel area tengah gambar
+        cx, cy = w_img // 4, h_img // 8
+        cw, ch = w_img // 2, h_img // 2
+        skin_region = bgr_image[cy:cy + ch, cx:cx + cw]
+
+        # Gambar garis panduan
+        cv2.putText(
+            annotated,
+            "Wajah tidak terdeteksi",
+            (20, 40),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9,
+            (80, 80, 220),
+            2,
+        )
+
+    # Encode annotated image ke base64 PNG
+    _, buffer = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    annotated_b64 = base64.b64encode(buffer).decode("utf-8")
+
+    # ── Buat crop wajah lingkaran untuk PDF ───────────────────────────────
+    face_crop_b64 = None
+    if face_box is not None:
+        fx, fy, fw, fh = face_box["x"], face_box["y"], face_box["w"], face_box["h"]
+        # Padding 35% agar wajah tidak terlalu mepet tepi
+        pad_x = int(fw * 0.35)
+        pad_y = int(fh * 0.35)
+        x1 = max(0, fx - pad_x)
+        y1 = max(0, fy - pad_y)
+        x2 = min(bgr_image.shape[1], fx + fw + pad_x)
+        y2 = min(bgr_image.shape[0], fy + fh + pad_y)
+
+        # Crop & jadikan persegi (ambil sisi terpendek, tengahkan)
+        crop_rgb = bgr_image[y1:y2, x1:x2, ::-1].copy()
+        crop_h, crop_w = crop_rgb.shape[:2]
+        side = min(crop_w, crop_h)
+        off_x = (crop_w - side) // 2
+        off_y = (crop_h - side) // 2
+        crop_sq = crop_rgb[off_y:off_y + side, off_x:off_x + side]
+
+        # Resize ke 256×256 untuk konsistensi
+        pil_crop = Image.fromarray(crop_sq).resize((256, 256), Image.LANCZOS)
+
+        # Buat mask lingkaran
+        mask = Image.new("L", (256, 256), 0)
+        from PIL import ImageDraw as _IDraw
+        draw = _IDraw.Draw(mask)
+        draw.ellipse((0, 0, 256, 256), fill=255)
+
+        # Terapkan mask (RGBA)
+        pil_rgba = pil_crop.convert("RGBA")
+        pil_rgba.putalpha(mask)
+
+        # Encode ke PNG base64
+        buf_png = BytesIO()
+        pil_rgba.save(buf_png, format="PNG", optimize=True)
+        face_crop_b64 = "data:image/png;base64," + base64.b64encode(buf_png.getvalue()).decode()
+
+    return {
+        "detected":    len(faces) > 0,
+        "face_box":    face_box,
+        "skin_region": skin_region if skin_region is not None and skin_region.size > 0 else bgr_image,
+        "annotated_b64": annotated_b64,
+        "face_crop_b64": face_crop_b64,   # circular crop untuk PDF
+    }
