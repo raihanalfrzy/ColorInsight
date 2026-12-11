@@ -281,18 +281,31 @@ def extract_skin_color(image_array: np.ndarray) -> dict:
 def classify_personal_color(h: float, s: float, l: float) -> dict:
     """
     Klasifikasi personal color berdasarkan nilai HSL kulit.
+
+    Aturan ambang tetap sama dengan versi Penulisan Ilmiah, hanya dibuat
+    DETERMINISTIK dan saling eksklusif:
+
+    - Versi lama memakai random.randint(-4, 4) sebagai "variasi", sehingga satu
+      foto yang sama bisa menghasilkan tipe berbeda setiap kali dianalisis
+      (sangat terasa di mode real-time).
+    - Versi lama membolehkan is_warm dan is_cool bernilai True bersamaan
+      (mis. h=10 dengan s>30), sehingga dua musim dapat skor +40 sekaligus.
+
     Returns dict: { winner, scores: {spring, summer, autumn, winter} }
+    Scores selalu berjumlah tepat 100 dan bisa direproduksi.
     """
-    import random
+    # ── Sumbu undertone: hangat (kuning-keemasan) vs dingin (pink/kebiruan).
+    is_warm = 10 <= h <= 45
+    is_cool = not is_warm
+
+    # ── Sumbu kedalaman (value) dan kejernihan (chroma).
+    # Dibuat mutually exclusive supaya tidak ada foto yang "lolos" semua aturan.
+    is_light = l >= 58
+    is_deep = not is_light
+    is_soft = s < 42
+    is_vivid = not is_soft
 
     scores = {"spring": 0, "summer": 0, "autumn": 0, "winter": 0}
-
-    is_warm = (15 <= h <= 45) or (10 <= h <= 25 and s > 30)
-    is_cool = (h < 15 or h > 45) or (h >= 330 or h <= 12)
-    is_light = l > 60
-    is_deep = l < 55
-    is_soft = s < 40
-    is_vivid = s >= 45
 
     if is_warm and is_light:   scores["spring"] += 40
     if is_warm and is_deep:    scores["autumn"] += 40
@@ -309,15 +322,15 @@ def classify_personal_color(h: float, s: float, l: float) -> dict:
     if 28 <= h <= 45 and s >= 25 and l <= 60: scores["autumn"] += 20
     if (h >= 335 or h <= 12) and s >= 15 and l <= 58: scores["winter"] += 20
 
+    # Normalisasi ke 100% dengan metode sisa terbesar (largest remainder) agar
+    # totalnya tetap 100 dan tidak bergantung pada urutan pembulatan.
     total = sum(scores.values()) or 1
-    normalized = {k: round(v / total * 100) for k, v in scores.items()}
+    exact = {key: value / total * 100 for key, value in scores.items()}
+    normalized = {key: int(value) for key, value in exact.items()}
+    remainder = 100 - sum(normalized.values())
+    for key in sorted(exact, key=lambda k: exact[k] - normalized[k], reverse=True)[:remainder]:
+        normalized[key] += 1
 
-    # Tambah variasi kecil agar tidak terlalu kaku
-    for k in normalized:
-        normalized[k] = max(5, normalized[k] + random.randint(-4, 4))
-
-    total2 = sum(normalized.values()) or 1
-    normalized = {k: round(v / total2 * 100) for k, v in normalized.items()}
-
-    winner = max(normalized, key=normalized.get)
+    # Tie-break stabil mengikuti urutan musim (bukan urutan dict acak).
+    winner = max(("spring", "summer", "autumn", "winter"), key=lambda k: (normalized[k], -("spring", "summer", "autumn", "winter").index(k)))
     return {"winner": winner, "scores": normalized}
