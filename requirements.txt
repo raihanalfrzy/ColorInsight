@@ -1,7 +1,17 @@
-flask>=2.3
-flask-cors>=4.0
-opencv-python>=4.8
-numpy>=1.24
+flask>=2.3,<4
+flask-cors>=4.0,<7
+# OpenCV 5.x menghapus cv2.CascadeClassifier dan file haarcascade bawaan,
+# sementara modul face_analysis masih memakai Haar Cascade -> tahan di 4.x.
+opencv-python>=4.8,<5
+numpy>=1.24,<3
 Pillow>=10.0
-google-generativeai>=0.8
+# SDK resmi Gemini yang baru (google-generativeai sudah deprecated Des 2025)
+google-genai>=1.0
+# SDK klien untuk endpoint OpenAI-compatible (OpenAI, OpenRouter, 9router, Ollama...)
+openai>=1.40
+python-dotenv>=1.0
 reportlab>=4.0.0
+
+# Runtime produksi (gunicorn) + HTTPS adhoc untuk uji kamera di jaringan lokal
+gunicorn>=21.2
+pyOpenSSL>=24.0
