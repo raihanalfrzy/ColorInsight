@@ -11,15 +11,20 @@ import secrets
 import time
 from collections import OrderedDict
 from datetime import datetime
+from urllib.parse import quote
 
-from flask import Flask, jsonify, render_template, request, send_file, session
+from flask import Flask, g, jsonify, render_template, request, send_file, session
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 import config
-from modules import guardrails, llm, pdf_generator
+from modules import celebrity_photos, guardrails, llm, pdf_generator, ratelimit
 from modules.color_classifier import COLOR_DATA, classify_personal_color, extract_skin_color
-from modules.face_analysis import decode_base64_image, detect_face_and_extract_skin
+from modules.face_analysis import (
+    decode_base64_image,
+    detect_face_and_extract_skin,
+    encode_thumbnail_b64,
+)
 
 # ── Setup logging ──────────────────────────────────────────────────────────
 # basicConfig() tidak cukup di bawah gunicorn: worker mewarisi konfigurasi logger
@@ -61,6 +66,78 @@ if config.CORS_ORIGINS:
     CORS(app, origins=config.CORS_ORIGINS)
     logger.info("CORS diizinkan untuk: %s", ", ".join(config.CORS_ORIGINS))
 
+# ── Pembatas laju per IP ───────────────────────────────────────────────────
+# Dipasang sebagai hook global, bukan di dalam tiap view: satu tempat, dan
+# endpoint baru otomatis ikut terdaftar lewat tabel PATH_SCOPES di ratelimit.
+@app.before_request
+def _enforce_rate_limit():
+    scope = ratelimit.scope_for_path(request.path)
+    if not scope:
+        return None
+    verdict = ratelimit.check(scope, ratelimit.client_ip(request.headers, request.remote_addr))
+    g.rate_limit = verdict
+    if verdict["allowed"]:
+        return None
+    response = jsonify({
+        "error": (
+            f"Terlalu banyak permintaan dari jaringan ini. "
+            f"Coba lagi dalam {verdict['retry_after']} detik."
+        ),
+        "retry_after": verdict["retry_after"],
+    })
+    response.status_code = 429
+    for key, value in ratelimit.headers_for(verdict).items():
+        response.headers[key] = value
+    logger.warning("Rate limit %s tercapai dari %s", scope, ratelimit.client_ip(
+        request.headers, request.remote_addr))
+    return response
+
+
+@app.after_request
+def _rate_limit_headers(response):
+    verdict = g.get("rate_limit") if g else None
+    if verdict and verdict.get("allowed"):
+        for key, value in ratelimit.headers_for(verdict).items():
+            response.headers.setdefault(key, value)
+    return response
+
+
+# ── Header keamanan ────────────────────────────────────────────────────────
+# Dipasang di aplikasi, bukan hanya di reverse proxy: kalau suatu saat Caddy
+# dilewati (akses langsung ke port, tunnel, uji lokal), proteksinya ikut.
+# CSP mengizinkan Google Fonts dan skrip tema inline (satu-satunya inline di
+# template); tidak ada sumber luar lain yang boleh dimuat.
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.after_request
+def _security_headers(response):
+    response.headers.setdefault("Content-Security-Policy", CSP)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(self), microphone=(), geolocation=()"
+    )
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    # Foto pengguna tidak boleh masuk cache proxy bersama.
+    if request.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 # ── Server-side result store ───────────────────────────────────────────────
 # Flask cookie session punya batas ~4KB — annotated_image (base64) jauh lebih
 # besar. Solusi: simpan hasil lengkap di memory server (LRU terbatas, bukan
@@ -68,11 +145,31 @@ if config.CORS_ORIGINS:
 _RESULT_STORE: "OrderedDict[str, dict]" = OrderedDict()
 
 
-def _store_result(sid: str, result: dict) -> None:
-    _RESULT_STORE[sid] = {"at": time.time(), "data": result}
+def _store_result(sid: str, result: dict, source_b64: str | None = None) -> None:
+    # source_b64 = foto sumber versi kecil (640 px). Disimpan supaya endpoint AI
+    # bisa memakai foto yang sudah ada di server, tanpa unggahan ulang dari
+    # browser. 'bytes' adalah perkiraan kasar untuk membatasi total memori:
+    # batas jumlah entri saja tidak cukup karena satu hasil bisa ratusan KB.
+    size = len(source_b64 or "") + len(result.get("annotated_image") or "") + 2048
+    _RESULT_STORE[sid] = {"at": time.time(), "data": result, "source": source_b64, "bytes": size}
     _RESULT_STORE.move_to_end(sid)
-    while len(_RESULT_STORE) > max(10, config.RESULT_STORE_MAX):
-        _RESULT_STORE.popitem(last=False)
+
+    limit_entries = max(10, config.RESULT_STORE_MAX)
+    limit_bytes = max(16, config.RESULT_STORE_MAX_BYTES) * 1024 * 1024
+    total = sum(entry["bytes"] for entry in _RESULT_STORE.values())
+    while len(_RESULT_STORE) > limit_entries or (total > limit_bytes and len(_RESULT_STORE) > 1):
+        _sid, dropped = _RESULT_STORE.popitem(last=False)
+        total -= dropped["bytes"]
+
+
+def _load_source(sid: str | None):
+    """Foto sumber (thumbnail) milik sesi, atau None."""
+    if not sid:
+        return None
+    entry = _RESULT_STORE.get(sid)
+    if not entry or time.time() - entry["at"] > 7200:
+        return None
+    return entry.get("source")
 
 
 def _load_result(sid: str):
@@ -86,6 +183,27 @@ def _load_result(sid: str):
     return entry["data"]
 
 
+def _with_photos(celebrities) -> list:
+    """
+    Tambahkan URL foto untuk tiap selebriti.
+
+    Fotonya tidak diunduh di sini (bisa 4 nama x ratusan KB, memblokir respons);
+    URL-nya menunjuk proxy /api/celebrity/photo yang mengambil + meng-cache saat
+    <img> meminta. credit_url menunjuk artikel Wikipedia, tempat lisensi gambar
+    dicatat — atribusi yang jujur tanpa klaim tambahan.
+    """
+    enriched = []
+    for item in celebrities or []:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        name = str(item["name"])
+        entry = dict(item)
+        entry["photo_url"] = f"/api/celebrity/photo?name={quote(name)}"
+        entry["credit_url"] = f"https://en.wikipedia.org/wiki/{quote(name.replace(' ', '_'))}"
+        enriched.append(entry)
+    return enriched
+
+
 # ────────────────────────────────────────────────────────────────────────────
 # Halaman Utama
 # ────────────────────────────────────────────────────────────────────────────
@@ -96,6 +214,8 @@ def index():
         ai_enabled=llm.available(),
         ai_provider_label=llm.label(),
         realtime_interval_ms=config.REALTIME_INTERVAL * 1000,
+        max_upload_mb=config.MAX_UPLOAD_MB,
+        max_image_size=config.MAX_IMAGE_SIZE,
     )
 
 
@@ -117,8 +237,20 @@ def analyze():
         # 1. Decode base64 → numpy BGR array (dibatasi MAX_IMAGE_SIZE)
         bgr_image = decode_base64_image(image_b64)
 
-        # 2. Deteksi wajah dengan OpenCV + ekstrak region kulit
+        # 2. Deteksi wajah dengan OpenCV + ekstrak region kulit.
+        # Tanpa wajah tidak ada yang bisa diukur: menebak warna kulit dari
+        # area tengah menghasilkan angka yang salah tapi terlihat sah, dan itu
+        # justru merusak satu-satunya klaim produk ini. Jadi: tolak, jangan tebak.
         face_result = detect_face_and_extract_skin(bgr_image)
+        if not face_result.get("detected") or not face_result.get("face_box"):
+            logger.info("Analisis ditolak: wajah tidak terdeteksi")
+            return jsonify({
+                "error": (
+                    "Wajah tidak terdeteksi. Pastikan wajah terlihat jelas, menghadap kamera, "
+                    "dan pencahayaan cukup — lalu coba lagi."
+                ),
+                "code": "no_face",
+            }), 422
         skin_region = face_result["skin_region"]
 
         # 3. Ekstrak warna kulit dominan dari region yang terdeteksi
@@ -130,18 +262,17 @@ def analyze():
         winner = classification["winner"]
         season = COLOR_DATA[winner]
 
-        # Selebriti Asia: dibuat sekali per musim, hanya di-cache kalau berhasil
-        # (dulu hasil gagal ikut tersimpan sehingga tab selebriti kosong permanen).
-        if "celebrities" not in season:
-            if llm.available():
-                celebrities = llm.generate_asian_celebrities(season)
-                if celebrities:
-                    season["celebrities"] = celebrities
-                else:
-                    logger.warning("Selebriti AI untuk %s kosong, tidak di-cache", winner)
-            else:
-                celebrities = []
-        season_celebrities = season.get("celebrities", [])
+        # Selebriti Asia TIDAK dibuat di sini. Panggilan model bisa puluhan detik
+        # (terukur 69 detik pada provider lambat) dan dulu memblokir respons
+        # analisis — di depan panel itu terasa seperti aplikasi hang. Kalau daftar
+        # belum ada di cache, UI mengambilnya lewat /api/ai/celebrities sambil
+        # menampilkan skeleton di tab Selebriti.
+        season_celebrities = _with_photos(season.get("celebrities") or [])
+        celebrities_pending = bool(
+            llm.available()
+            and not season_celebrities
+            and "celebrities" not in season
+        )
 
         session["current_season"] = winner
 
@@ -167,13 +298,20 @@ def analyze():
                 "avoid_colors": season["avoid_colors"],
                 "makeup": season["makeup"],
                 "celebrities": season_celebrities,
+                "celebrities_pending": celebrities_pending,
                 "fashion": season["fashion"],
             },
         }
 
         sid = session.get("sid") or secrets.token_hex(8)
         session["sid"] = sid
-        _store_result(sid, result)
+        # Thumbnail foto sumber ikut disimpan untuk endpoint AI. Diencode dari
+        # gambar yang sudah di-decode, jadi tidak ada unggahan kedua dari browser.
+        try:
+            source_b64 = encode_thumbnail_b64(bgr_image)
+        except ValueError:
+            source_b64 = None
+        _store_result(sid, result, source_b64)
         return jsonify(result)
 
     except HTTPException:
@@ -210,9 +348,17 @@ def ai_style():
     try:
         data = request.get_json(force=True, silent=True) or {}
         image_b64 = data.get("image")
-        if not image_b64:
-            return jsonify({"error": "Foto tidak ditemukan"}), 400
-        bgr_image = decode_base64_image(image_b64)
+        if image_b64:
+            bgr_image = decode_base64_image(image_b64)
+        else:
+            # Foto sudah ada di server sejak /api/analyze. Memakai yang tersimpan
+            # menghindari unggahan ulang ~1 MB setiap kali AI dijalankan.
+            stored = _load_source(session.get("sid"))
+            if not stored:
+                return jsonify({
+                    "error": "Foto tidak ditemukan. Lakukan analisis dulu, lalu coba lagi."
+                }), 400
+            bgr_image = decode_base64_image(stored)
         result = llm.analyze_personal_style(bgr_image, _current_season())
         return jsonify({"success": True, "result": result, "model": llm.current_model()})
     except HTTPException:
@@ -254,6 +400,38 @@ def ai_makeup():
         raise
     except Exception as e:
         logger.exception("Kesalahan AI Makeup")
+        return jsonify({"error": _friendly_error(e)}), 502
+
+
+@app.route("/api/ai/celebrities", methods=["POST"])
+def ai_celebrities():
+    """
+    Daftar selebriti untuk musim yang sedang aktif.
+
+    Dipanggil setelah halaman hasil tampil, bukan saat analisis, supaya respons
+    /api/analyze tetap di bawah satu detik. Hasil sukses di-cache di COLOR_DATA
+    per musim; kegagalan tidak di-cache agar bisa dicoba lagi.
+    """
+    blocked = _require_ai()
+    if blocked:
+        return blocked
+    try:
+        season = _current_season()
+        if not season.get("celebrities"):
+            found = llm.generate_asian_celebrities(season)
+            if found:
+                season["celebrities"] = found
+            else:
+                logger.warning("Selebriti AI kosong untuk %s (tidak di-cache)", season["name_id"])
+        return jsonify({
+            "success": True,
+            "celebrities": _with_photos(season.get("celebrities") or []),
+            "model": llm.current_model(),
+        })
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Kesalahan AI Selebriti")
         return jsonify({"error": _friendly_error(e)}), 502
 
 
@@ -324,6 +502,28 @@ def export_pdf():
     except Exception as e:
         logger.exception("Kesalahan export PDF")
         return jsonify({"error": str(e)}), 500
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# API: Foto selebriti (proxy + cache)
+# GET /api/celebrity/photo?name=<nama>
+# ────────────────────────────────────────────────────────────────────────────
+@app.route("/api/celebrity/photo")
+def celebrity_photo():
+    name = request.args.get("name", "")
+    entry = celebrity_photos.get_photo(name)
+    if not entry:
+        # 404 (bukan 500): foto absen adalah keadaan normal, UI memakai monogram.
+        return jsonify({"error": "Foto tidak tersedia"}), 404
+    response = send_file(
+        io.BytesIO(entry["data"]),
+        mimetype=entry["mime"],
+        max_age=7 * 24 * 3600,
+        download_name="selebriti",
+    )
+    # Cache di browser juga: foto ini tidak berubah.
+    response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    return response
 
 
 # GET /api/status

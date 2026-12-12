@@ -9,8 +9,11 @@ import os
 
 from dotenv import load_dotenv
 
+# Root project (dipakai untuk path cache yang bisa ditulis saat runtime).
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 # .env di root project (tidak ikut ter-commit — lihat .gitignore)
-load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
 
 # Nilai placeholder lama, dipakai untuk mendeteksi config yang belum diisi.
 PLACEHOLDER_API_KEY = "MASUKKAN_API_KEY_ANDA_DISINI"
@@ -114,6 +117,9 @@ GUARDRAILS_ENABLED = _env_bool("GUARDRAILS_ENABLED", True)
 
 # Jumlah maksimum hasil analisis yang disimpan di memory server.
 RESULT_STORE_MAX = _env_int("RESULT_STORE_MAX", 200)
+# Batas total memori store (MB). Hasil menyimpan gambar anotasi + foto sumber
+# kecil, jadi batas jumlah entri saja bisa berarti ratusan MB.
+RESULT_STORE_MAX_BYTES = _env_int("RESULT_STORE_MAX_BYTES", 96)
 
 # ── Analisis Warna ─────────────────────────────────────────
 # Interval real-time (detik) — dikirim ke frontend lewat template.
@@ -166,3 +172,34 @@ def openai_available() -> bool:
 def ai_available() -> bool:
     """True jika penyedia AI yang aktif siap dipakai."""
     return openai_available() if AI_PROVIDER == "openai" else gemini_available()
+
+# ── Pembatas laju per IP ───────────────────────────────────
+# Kuota penyedia AI dihitung per kunci/proyek, bukan per pengunjung — tanpa
+# pembatas, satu orang yang menekan tombol berulang menghabiskan jatah semua
+# orang. Nilai = permintaan per menit, sekaligus kapasitas burst.
+# /api/analyze lebih longgar karena mode real-time mengirim frame tiap 3 detik.
+RATE_LIMIT_ENABLED = _env_bool("RATE_LIMIT_ENABLED", True)
+RATE_LIMIT_ANALYZE_PER_MIN = _env_int("RATE_LIMIT_ANALYZE_PER_MIN", 40)
+RATE_LIMIT_AI_VISION_PER_MIN = _env_int("RATE_LIMIT_AI_VISION_PER_MIN", 6)
+RATE_LIMIT_AI_TEXT_PER_MIN = _env_int("RATE_LIMIT_AI_TEXT_PER_MIN", 10)
+RATE_LIMIT_AI_CHAT_PER_MIN = _env_int("RATE_LIMIT_AI_CHAT_PER_MIN", 20)
+RATE_LIMIT_CELEBRITY_PER_MIN = _env_int("RATE_LIMIT_CELEBRITY_PER_MIN", 60)
+
+# Jumlah proxy tepercaya di depan aplikasi (Caddy lokal = 1). 0 = jangan
+# percaya X-Forwarded-For sama sekali, karena klien bisa memalsukannya.
+TRUSTED_PROXY_HOPS = _env_int("TRUSTED_PROXY_HOPS", 1)
+
+# Batas ukuran file yang diterima UI, dalam MB. Dipakai frontend untuk menolak
+# file SEBELUM diunggah, jadi angkanya harus <= MAX_CONTENT_LENGTH_MB
+# (base64 membengkak ~33%, dan body request dihitung setelah pembengkakan itu).
+MAX_UPLOAD_MB = _env_int("MAX_UPLOAD_MB", 5)
+
+# ── Foto selebriti ────────────────────────────────────────
+# Foto diambil dari Wikipedia/Wikimedia (lisensi bebas) saat runtime, lalu
+# disimpan di cache supaya tidak memanggil Wikipedia tiap kali halaman dibuka.
+CELEBRITY_PHOTOS = _env_bool("CELEBRITY_PHOTOS", True)
+CELEBRITY_CACHE_DIR = _env_str("CELEBRITY_CACHE_DIR", os.path.join(BASE_DIR, "var", "celebrity-cache"))
+CELEBRITY_CACHE_DAYS = _env_int("CELEBRITY_CACHE_DAYS", 30)
+# Batas waktu satu permintaan ke Wikipedia (detik) — jangan sampai halaman
+# menggantung karena Wikipedia lambat.
+CELEBRITY_TIMEOUT = _env_int("CELEBRITY_TIMEOUT", 6)

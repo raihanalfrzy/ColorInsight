@@ -48,3 +48,24 @@ output/
 # ── Dokumen penulisan ilmiah (bukan bagian aplikasi) ───────
 # File tetap ada di disk, hanya tidak di-upload ke repo.
 Penulisan/
+
+# ── AI / agent scaffolding (impeccable skill, agent configs) ──
+# Diinstal lokal per proyek, bukan bagian dari aplikasi.
+.hermes/
+.agents/
+.claude/
+AGENTS.md
+CLAUDE.md
+
+# Artefak runtime impeccable (sketsa, review, cache). Dokumen desainnya
+# (PRODUCT.md, DESIGN.md, .impeccable/surfaces/, config.json) tetap di-commit.
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/build/
+.impeccable/critique/
+.impeccable/cache/
+.impeccable/config.local.json
+
+# ── Cache runtime aplikasi ─────────────────────────────────
+# Cache foto selebriti (diisi saat aplikasi berjalan, bukan bagian dari repo).
+var/

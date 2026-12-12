@@ -20,7 +20,7 @@ COLOR_DATA = {
             "keemasan yang bersinar indah dengan warna-warna hangat, jernih, dan cerah. "
             "Kamu tampak terbaik dengan warna peach, coral, pink hangat, dan krem gading."
         ),
-        "keywords": ["Hangat", "Cerah", "Segar", "Bersinar", "Peach"],
+        "keywords": ["Hangat", "Cerah", "Segar", "Bersinar", "Persik"],
         "accent_color": "#F4A29A",
         "best_colors": [
             {"hex": "#F4A29A", "name": "Merah Muda Peach"},
@@ -179,13 +179,13 @@ COLOR_DATA = {
         "name_id": "Musim Dingin",
         "korean_name": "겨울 쿨톤",
         "emoji": "❄️",
-        "type": "Dingin & Bold",
+        "type": "Dingin & Berani",
         "description": (
-            "Bold dan mencolok! Kulitmu memiliki undertone dingin berbasis biru yang terlihat "
+            "Berani dan mencolok! Kulitmu memiliki undertone dingin berbasis biru yang terlihat "
             "memukau dengan warna kontras tinggi, vivid, dan jernih. Kamu tampak kuat dengan "
             "merah sejati, biru royal, putih bersih, dan hitam."
         ),
-        "keywords": ["Dingin", "Bold", "Vivid", "Kontras", "Mencolok"],
+        "keywords": ["Dingin", "Berani", "Tegas", "Kontras", "Mencolok"],
         "accent_color": "#5C7A9E",
         "best_colors": [
             {"hex": "#1A2A4A", "name": "Biru Navy"},
@@ -258,8 +258,11 @@ def extract_skin_color(image_array: np.ndarray) -> dict:
         (np.abs(g - b) < 80)
     )
 
-    if skin_mask.sum() < 100:
-        # Fallback: rata-rata semua piksel
+    skin_pixels = int(skin_mask.sum())
+    # Fallback jujur: kalau masker kulit hampir tidak menemukan piksel, angkanya
+    # adalah rata-rata seluruh area — itu harus terlihat di UI, bukan disembunyikan.
+    used_fallback = skin_pixels < 100
+    if used_fallback:
         mean_rgb = rgb_arr.mean(axis=0)
     else:
         mean_rgb = rgb_arr[skin_mask].mean(axis=0)
@@ -275,6 +278,10 @@ def extract_skin_color(image_array: np.ndarray) -> dict:
         "rgb": {"r": r_val, "g": g_val, "b": b_val},
         "hex": hex_color,
         "hsl": {"h": h, "s": s, "l": l},
+        # Bukti pengukuran untuk UI: berapa piksel yang benar-benar dihitung,
+        # dan apakah masker kulit gagal (fallback ke seluruh area).
+        "pixels": skin_pixels if not used_fallback else int(rgb_arr.shape[0]),
+        "fallback": used_fallback,
     }
 
 
@@ -333,4 +340,19 @@ def classify_personal_color(h: float, s: float, l: float) -> dict:
 
     # Tie-break stabil mengikuti urutan musim (bukan urutan dict acak).
     winner = max(("spring", "summer", "autumn", "winter"), key=lambda k: (normalized[k], -("spring", "summer", "autumn", "winter").index(k)))
-    return {"winner": winner, "scores": normalized}
+    return {
+        "winner": winner,
+        "scores": normalized,
+        # Aturan yang benar-benar dievaluasi, supaya UI bisa menampilkan dasar
+        # keputusan alih-alih meminta pengguna percaya begitu saja.
+        "rule": {
+            "warm": bool(is_warm),
+            "light": bool(is_light),
+            "soft": bool(is_soft),
+            "warm_range": "10–45°",
+            "light_threshold": 58,
+            "hue": round(float(h), 1),
+            "lightness": round(float(l), 1),
+            "saturation": round(float(s), 1),
+        },
+    }

@@ -105,8 +105,12 @@ def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
         x, y, w, h = face
         face_box = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
 
-        # Gambar bounding box
-        cv2.rectangle(annotated, (x, y), (x + w, y + h), (201, 125, 110), 3)
+        # Gambar bounding box.
+        # PENTING: OpenCV memakai urutan BGR, bukan RGB. Nilai di sini adalah
+        # RGB(204, 69, 41) yang dibalik menjadi (41, 69, 204) — versi lama
+        # menulis (201,125,110) sehingga kotaknya tampil biru, bukan merah.
+        box_color = (41, 69, 204)
+        cv2.rectangle(annotated, (x, y), (x + w, y + h), box_color, 3)
 
         # Sudut dekoratif
         corner_len = 20
@@ -122,19 +126,33 @@ def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
             cv2.line(annotated, (ox, oy), (ax, ay), corner_color, corner_thick)
             cv2.line(annotated, (ox, oy), (bx, by), corner_color, corner_thick)
 
-        # Sampel area kulit: dahi + pipi (40% atas dari bounding box)
-        skin_y1 = max(0, y + int(h * 0.1))
-        skin_y2 = min(h_img, y + int(h * 0.5))
-        skin_x1 = max(0, x + int(w * 0.15))
-        skin_x2 = min(w_img, x + int(w * 0.85))
-        skin_region = bgr_image[skin_y1:skin_y2, skin_x1:skin_x2]
+        # Sampel kulit dari DUA PIPI, bukan dahi+alis.
+        # Versi lama mengambil 10–50% tinggi kotak, yang pada banyak foto justru
+        # menutupi poni, alis, dan mata — piksel gelap itu menarik rata-rata ke
+        # arah merah/gelap dan menggeser hue. Pipi (55–82% tinggi kotak) hampir
+        # selalu kulit bersih dan tidak tertutup rambut.
+        cheek_y1 = max(0, y + int(h * 0.55))
+        cheek_y2 = min(h_img, y + int(h * 0.82))
+        left_x1 = max(0, x + int(w * 0.12))
+        left_x2 = min(w_img, x + int(w * 0.38))
+        right_x1 = max(0, x + int(w * 0.62))
+        right_x2 = min(w_img, x + int(w * 0.88))
 
-        # Titik landmark sederhana (grid 3x3 di area wajah)
-        for gy in [0.25, 0.5, 0.7]:
-            for gx in [0.25, 0.5, 0.75]:
-                px = int(x + w * gx)
-                py = int(y + h * gy)
-                cv2.circle(annotated, (px, py), 3, (201, 125, 110), -1)
+        left_cheek = bgr_image[cheek_y1:cheek_y2, left_x1:left_x2]
+        right_cheek = bgr_image[cheek_y1:cheek_y2, right_x1:right_x2]
+        # Ditumpuk vertikal (bukan diratakan) supaya bentuknya tetap gambar
+        # H×W×3 seperti yang diharapkan extract_skin_color.
+        if left_cheek.size and right_cheek.size:
+            skin_region = np.concatenate([left_cheek, right_cheek], axis=0)
+        else:
+            skin_region = bgr_image[cheek_y1:cheek_y2, left_x1:right_x2]
+
+        # Tandai kedua pipi yang benar-benar dirata-ratakan, memakai warna
+        # kotak yang sama (box_color didefinisikan di atas, urutan BGR).
+        cv2.rectangle(annotated, (left_x1, cheek_y1), (left_x2, cheek_y2), box_color, 1)
+        cv2.rectangle(annotated, (right_x1, cheek_y1), (right_x2, cheek_y2), box_color, 1)
+
+
 
     else:
         # Tidak ada wajah — sampel area tengah gambar
@@ -202,3 +220,24 @@ def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
         "annotated_b64": annotated_b64,
         "face_crop_b64": face_crop_b64,   # circular crop untuk PDF
     }
+
+
+def encode_thumbnail_b64(bgr_image: np.ndarray, max_side: int = 640, quality: int = 82) -> str:
+    """
+    Versi kecil dari gambar sumber, untuk disimpan di server.
+
+    Dipakai endpoint AI yang butuh foto lagi (analisis gaya) tanpa membuat
+    browser mengunggah ulang foto 1 MB. 640 px cukup untuk model multimodal
+    dan menjaga store tetap ringan (puluhan KB per hasil, bukan ratusan).
+    """
+    h, w = bgr_image.shape[:2]
+    scale = min(1.0, max_side / max(h, w))
+    if scale < 1.0:
+        bgr_image = cv2.resize(
+            bgr_image, (max(1, int(w * scale)), max(1, int(h * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
+    ok, buffer = cv2.imencode(".jpg", bgr_image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise ValueError("gagal mengemas gambar thumbnail")
+    return base64.b64encode(buffer.tobytes()).decode("ascii")

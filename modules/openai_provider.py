@@ -238,7 +238,10 @@ def generate_asian_celebrities(season: dict) -> list:
         raw = _chat(
             [{"role": "user", "content": celebrities_prompt(season)}],
             temperature=0.6,
-            max_tokens=700,
+            # Model reasoning bisa menghabiskan seluruh anggaran untuk berpikir
+            # lalu mengembalikan content kosong. 1200 cukup untuk empat objek
+            # JSON pendek; kalau tetap kosong, _chat menaikkan batasnya sendiri.
+            max_tokens=1200,
         )
         return parse_celebrities(raw)
     except Exception as exc:

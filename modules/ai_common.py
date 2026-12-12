@@ -117,7 +117,8 @@ def celebrities_prompt(season: dict) -> str:
         f"Setiap object HARUS memiliki 3 kunci:\n"
         f"1. 'name' (nama selebriti)\n"
         f"2. 'origin' (misal 'Korea' atau 'Indonesia', tanpa bendera)\n"
-        f"3. 'emoji' (satu emoji wajah, misal '👩' atau '🧑')."
+        f"3. 'emoji' (satu emoji wajah, misal '👩' atau '🧑').\n"
+        f"Jawab maksimal 4 baris JSON, tanpa penjelasan, tanpa teks lain."
     )
 
 

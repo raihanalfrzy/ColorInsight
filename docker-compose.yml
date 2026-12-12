@@ -21,8 +21,14 @@ services:
     ports:
       - "5051:8000"
     restart: unless-stopped
-    # Ukuran nyata: ~140 MB RSS per worker. 768m memberi ruang lega.
-    mem_limit: 768m
+    # Ukuran terukur di mesin ini (1 worker, 4 thread):
+    #   idle setelah import numpy/opencv  ~123 MB RSS
+    #   1 analisis foto 500x709           ~160 MB
+    #   4 analisis bersamaan (puncak)     ~188 MB
+    # 512m memberi ruang ~2,7x di atas puncak terukur. Image 723 MB.
+    mem_limit: 512m
+    # Satu worker: Haar Cascade + Pillow memakai CPU penuh per permintaan.
+    cpus: "1.0"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=4).status == 200 else 1)"]
       interval: 30s

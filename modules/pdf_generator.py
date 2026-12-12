@@ -406,7 +406,7 @@ def generate_result_pdf(result_data: dict) -> bytes:
     skin_hex = skin.get("hex", "#ccb090")
     skin_hsl = skin.get("hsl", {})
     face_ok  = result_data.get("face_detected", False)
-    face_txt = "Wajah terdeteksi oleh OpenCV" if face_ok else "Menggunakan area tengah gambar"
+    face_txt = "Wajah terdeteksi oleh OpenCV" if face_ok else "Wajah tidak terdeteksi"
 
     # Swatch kulit: lingkaran besar
     skin_circle = Drawing(48, 48)
@@ -433,6 +433,44 @@ def generate_result_pdf(result_data: dict) -> bytes:
         ("VALIGN",        (0, 0), (-1, -1), "MIDDLE"),
     ]))
     story.append(skin_tbl)
+    story.append(Spacer(1, 10))
+
+    # ── Metode & bukti: angka yang dipakai, bukan hanya hasilnya ──
+    story.append(_section_title("Metode dan Bukti", sc["accent"], icon_color=sc["accent"]))
+    story.append(Spacer(1, 6))
+    # Halaman ini dipakai untuk mempertanggungjawabkan hasil; pembaca harus bisa
+    # melacak keputusan musim ke angka yang benar-benar dihitung server.
+    rule = result_data.get("classification", {}).get("rule", {}) or {}
+    face_box = result_data.get("face_box") or {}
+    pixels = skin.get("pixels")
+    methods_rows = [
+        [_para("Piksel contoh", 8.5, "#666666"),
+         _para("seluruh area (masker kulit gagal)" if skin.get("fallback")
+               else f"{pixels:,}".replace(",", ".") + " piksel" if pixels else "-", 8.5, "#222222")],
+        [_para("Bidang wajah", 8.5, "#666666"),
+         _para(f"{face_box.get('w', 0)} x {face_box.get('h', 0)} px" if face_box else "-", 8.5, "#222222")],
+        [_para("Aturan undertone", 8.5, "#666666"),
+         _para(("hangat" if rule.get("warm") else "dingin") +
+               f" - H {rule.get('hue', '?')} derajat (hangat 10-45)" if rule.get("hue") is not None else "-",
+               8.5, "#222222")],
+        [_para("Aturan kedalaman", 8.5, "#666666"),
+         _para(("terang" if rule.get("light") else "gelap") +
+               f" - L {rule.get('lightness', '?')}% (ambang {rule.get('light_threshold', 58)}%)"
+               if rule.get("lightness") is not None else "-", 8.5, "#222222")],
+        [_para("Sumber angka", 8.5, "#666666"),
+         _para("OpenCV Haar Cascade + NumPy di server Python", 8.5, "#222222")],
+    ]
+    methods_tbl = Table(methods_rows, colWidths=[W_inner * 0.38, W_inner * 0.62])
+    methods_tbl.setStyle(TableStyle([
+        ("BACKGROUND",    (0, 0), (-1, -1), colors.HexColor("#fafafa")),
+        ("BOX",           (0, 0), (-1, -1), 0.4, colors.HexColor("#dddddd")),
+        ("INNERGRID",     (0, 0), (-1, -1), 0.3, colors.HexColor("#eeeeee")),
+        ("LEFTPADDING",   (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING",  (0, 0), (-1, -1), 8),
+        ("TOPPADDING",    (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    story.append(methods_tbl)
     story.append(Spacer(1, 14))
 
     # ── Skor Klasifikasi ──
@@ -451,10 +489,15 @@ def generate_result_pdf(result_data: dict) -> bytes:
     # ── Palet Terbaik ──
     best_colors = season.get("best_colors", [])[:6]
     if best_colors:
-        story.append(_section_title("Palet Warna Terbaik", sc["accent"], icon_color=sc["accent"]))
-        story.append(Spacer(1, 8))
-        story.append(_color_grid(best_colors, W_inner))
-        story.append(Spacer(1, 6))
+        # KeepTogether: judul + grid tidak boleh pecah antar halaman. Tanpa ini
+        # judul "Palet Warna Terbaik" bisa tertinggal sendiri di kaki halaman
+        # dan isinya pindah ke halaman berikutnya.
+        story.append(KeepTogether([
+            _section_title("Palet Warna Terbaik", sc["accent"], icon_color=sc["accent"]),
+            Spacer(1, 8),
+            _color_grid(best_colors, W_inner),
+            Spacer(1, 6),
+        ]))
 
     # ════════════════════════════════════════════════════
     # HALAMAN 2 — Rekomendasi
