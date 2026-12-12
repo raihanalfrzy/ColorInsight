@@ -1,290 +1,642 @@
 /**
- * ColorInsight — UI Utilitas
- * Includes: toast, confetti, theme toggle, mobile nav, ripple, animateCounter
+ * ColorInsight — ui.js
+ *
+ * Semua yang mengubah DOM: router tiga lembar, notifikasi, penyajian hasil,
+ * lembar (tab), ekspor PDF, panel AI, dan ColorAI. Tidak ada akses kamera di
+ * sini — itu tugas camera.js.
+ *
+ * Catatan keamanan: setiap nilai yang berasal dari server/model dimasukkan
+ * lewat CI.escapeHtml() (atau textContent) sebelum masuk template string di
+ * bawah; markup statis adalah satu-satunya HTML literal.
  */
+(function () {
+  "use strict";
 
-// ── Fungsi Global (harus bisa dipanggil dari camera.js) ───────────────────
-function showToast(message, type = "info", duration = 3500) {
-  let container = document.querySelector(".toast-container");
-  if (!container) {
-    container = Object.assign(document.createElement("div"), { className: "toast-container" });
-    Object.assign(container.style, {
-      // Di layar sempit, navbar lebih tinggi — toast diturunkan supaya tidak
-      // menutupi logo dan tombol menu.
-      position: "fixed", top: innerWidth <= 600 ? "84px" : "24px", right: "24px",
-      display: "flex", flexDirection: "column", gap: "10px",
-      zIndex: "9999", pointerEvents: "none",
-    });
-    document.body.appendChild(container);
-  }
+  const $ = function (sel, root) { return (root || document).querySelector(sel); };
+  const $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  const PAGES = ["landing", "analisis", "hasil"];
+  const MARK_COUNT = 32;
 
-  const icons  = { success: "✅", error: "❌", info: "ℹ️", warning: "⚠️" };
-  const colors = {
-    success: "rgba(100,200,120,0.15)", error: "rgba(220,80,80,0.15)",
-    info: "rgba(201,125,110,0.15)", warning: "rgba(230,180,50,0.15)",
-  };
+  const state = { page: "landing", hasResult: false, data: null, aiRuns: {}, outfitB64: null };
 
-  const toast = document.createElement("div");
-  Object.assign(toast.style, {
-    display: "flex", alignItems: "center", gap: "12px",
-    padding: "14px 20px",
-    // Latar solid + tint transparan di atasnya: teks tetap terbaca di atas
-    // konten yang ramai (sebelumnya hanya tint 0.15 sehingga tembus pandang).
-    backgroundColor: "#17141b",
-    backgroundImage: `linear-gradient(${colors[type] || colors.info}, ${colors[type] || colors.info})`,
-    border: "1px solid rgba(255,255,255,0.1)", borderRadius: "12px",
-    backdropFilter: "blur(20px)", fontFamily: "Outfit,sans-serif", fontSize: "0.9rem",
-    color: "#f0ecf8", pointerEvents: "all", maxWidth: "340px",
-    boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
-    animation: "toastIn 0.3s cubic-bezier(0.34,1.56,0.64,1)",
-  });
-  toast.innerHTML = `<span style="font-size:1.1rem;flex-shrink:0">${icons[type] || "ℹ️"}</span><span>${message}</span>`;
+  // ── Notifikasi ───────────────────────────────────────────────────────────
+  let toastStack = null;
 
-  if (!document.getElementById("toast-style")) {
-    const s = Object.assign(document.createElement("style"), {
-      id: "toast-style",
-      textContent: `
-        @keyframes toastIn  { from { transform: translateX(100%); opacity: 0 } to { transform: translateX(0); opacity: 1 } }
-        @keyframes toastOut { from { transform: translateX(0);    opacity: 1 } to { transform: translateX(110%); opacity: 0 } }
-      `,
-    });
-    document.head.appendChild(s);
-  }
-
-  container.appendChild(toast);
-  setTimeout(() => {
-    toast.style.animation = "toastOut 0.3s ease forwards";
-    setTimeout(() => toast.remove(), 300);
-  }, duration);
-}
-
-function copyToClipboard(hex, name) {
-  navigator.clipboard.writeText(hex)
-    .then(() => showToast(`${name} disalin ke clipboard`, "success"))
-    .catch(() => {});
-}
-
-function spawnConfetti(color) {
-  const canvas = Object.assign(document.createElement("canvas"), {
-    style: "position:fixed;inset:0;pointer-events:none;z-index:9998",
-    width: innerWidth, height: innerHeight,
-  });
-  document.body.appendChild(canvas);
-  const ctx = canvas.getContext("2d");
-
-  const particles = Array.from({ length: 80 }, () => ({
-    x: Math.random() * canvas.width,
-    y: Math.random() * -canvas.height,
-    vx: (Math.random() - 0.5) * 3,
-    vy: Math.random() * 4 + 2,
-    size: Math.random() * 8 + 4,
-    angle: Math.random() * Math.PI * 2,
-    spin: (Math.random() - 0.5) * 0.1,
-    col: [color, "#fff", "#f0ecf8", color + "88"][Math.floor(Math.random() * 4)],
-    alpha: 1,
-  }));
-
-  let frame;
-  (function animate() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    particles.forEach(p => {
-      p.x += p.vx; p.y += p.vy; p.angle += p.spin; p.alpha -= 0.008;
-      if (p.alpha <= 0) return;
-      ctx.save(); ctx.globalAlpha = p.alpha;
-      ctx.translate(p.x, p.y); ctx.rotate(p.angle);
-      ctx.fillStyle = p.col;
-      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-      ctx.restore();
-    });
-    if (particles.some(p => p.alpha > 0)) frame = requestAnimationFrame(animate);
-    else { cancelAnimationFrame(frame); canvas.remove(); }
-  })();
-}
-
-// ── Inisialisasi UI setelah DOM siap ──────────────────────────────────────
-document.addEventListener("DOMContentLoaded", () => {
-
-  // Navbar scroll effect
-  const navbar = document.getElementById("navbar");
-  window.addEventListener("scroll", () => navbar?.classList.toggle("scrolled", scrollY > 40));
-
-  // Animate on scroll
-  const animateObserver = new IntersectionObserver((entries) => {
-    entries.forEach((e, i) => {
-      if (e.isIntersecting) {
-        setTimeout(() => e.target.classList.add("visible"), i * 80);
-        animateObserver.unobserve(e.target);
-      }
-    });
-  }, { threshold: 0.12 });
-  document.querySelectorAll(".animate-on-scroll").forEach(el => animateObserver.observe(el));
-
-  // Tabs
-  document.querySelectorAll("[data-tab-group]").forEach(group => {
-    group.querySelectorAll(".tab-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        group.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-        group.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-        btn.classList.add("active");
-        group.querySelector(`[data-tab-panel="${btn.dataset.tab}"]`)?.classList.add("active");
-      });
-    });
-  });
-
-  // Smooth scroll
-  document.querySelectorAll("a[href^='#']").forEach(a => {
-    a.addEventListener("click", e => {
-      const t = document.querySelector(a.getAttribute("href"));
-      if (t) { e.preventDefault(); t.scrollIntoView({ behavior: "smooth" }); }
-    });
-  });
-
-  // Chat Panel (FAB)
-  const chatFab   = document.getElementById("chat-fab");
-  const chatPanel = document.getElementById("chat-panel");
-  const chatClose = document.getElementById("chat-close");
-  chatFab?.addEventListener("click", () => {
-    chatPanel?.classList.toggle("open");
-    if (chatFab) chatFab.style.transform = chatPanel?.classList.contains("open") ? "scale(0.9) rotate(20deg)" : "";
-  });
-  chatClose?.addEventListener("click", () => {
-    chatPanel?.classList.remove("open");
-    if (chatFab) chatFab.style.transform = "";
-  });
-
-  // ── Theme Toggle ──────────────────────────────────────────────────────────
-  initThemeToggle();
-
-  // ── Mobile Nav ────────────────────────────────────────────────────────────
-  initMobileNav();
-
-  // ── Ripple Effect on all buttons ─────────────────────────────────────────
-  addRippleEffect();
-
-}); // end DOMContentLoaded
-
-// ── Theme Toggle ──────────────────────────────────────────────────────────
-function initThemeToggle() {
-  const btn = document.getElementById("theme-toggle");
-  if (!btn) return;
-
-  // Restore saved theme
-  const saved = localStorage.getItem("ci-theme") || "dark";
-  applyTheme(saved);
-
-  btn.addEventListener("click", () => {
-    const current = document.documentElement.getAttribute("data-theme") || "dark";
-    const next = current === "dark" ? "light" : "dark";
-    applyTheme(next);
-    localStorage.setItem("ci-theme", next);
-
-    // Micro-animation: rotate + scale
-    btn.style.transform = "scale(0.85) rotate(20deg)";
-    setTimeout(() => { btn.style.transform = ""; }, 200);
-
-    showToast(
-      next === "light" ? "☀️ Mode terang diaktifkan" : "🌙 Mode gelap diaktifkan",
-      "info", 2000
-    );
-  });
-}
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-}
-
-// ── Mobile Nav ────────────────────────────────────────────────────────────
-function initMobileNav() {
-  const hamburger = document.getElementById("nav-hamburger");
-  const mobileNav = document.getElementById("mobile-nav");
-  if (!hamburger || !mobileNav) return;
-
-  hamburger.addEventListener("click", () => {
-    const isOpen = mobileNav.classList.contains("open");
-    if (isOpen) {
-      closeMobileNav();
-    } else {
-      mobileNav.classList.add("open");
-      hamburger.classList.add("open");
-      document.body.style.overflow = "hidden";
+  function toast(message, kind, ms) {
+    if (!toastStack) {
+      toastStack = document.createElement("div");
+      toastStack.className = "toast-stack";
+      toastStack.setAttribute("role", "status");
+      toastStack.setAttribute("aria-live", "polite");
+      document.body.appendChild(toastStack);
     }
-  });
-
-  // Close on Escape key
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape") closeMobileNav();
-  });
-}
-
-function closeMobileNav() {
-  const hamburger = document.getElementById("nav-hamburger");
-  const mobileNav = document.getElementById("mobile-nav");
-  mobileNav?.classList.remove("open");
-  hamburger?.classList.remove("open");
-  document.body.style.overflow = "";
-}
-
-// Unlock "Hasilku" di menu mobile saat hasil sudah tersedia
-window.unlockMobileNav = function() {
-  const mobileHasil = document.getElementById("mobile-nav-hasil");
-  if (mobileHasil) {
-    mobileHasil.style.opacity = "";
-    mobileHasil.style.pointerEvents = "";
+    const el = document.createElement("div");
+    el.className = "toast" + (kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : "");
+    el.textContent = String(message == null ? "" : message);
+    toastStack.appendChild(el);
+    window.setTimeout(function () {
+      el.classList.add("is-out");
+      window.setTimeout(function () { el.remove(); }, 220);
+    }, ms || 4200);
   }
-};
 
-// ── Ripple Effect ─────────────────────────────────────────────────────────
-function addRippleEffect() {
-  // Satu helper dengan penanda `_rippleAttached`, supaya tombol yang sama tidak
-  // dapat dua listener (versi lama memasang dua kali → ripple dobel).
-  const attach = btn => {
-    if (btn._rippleAttached) return;
-    btn._rippleAttached = true;
-    btn.addEventListener("pointerdown", function (e) {
-      const rect = this.getBoundingClientRect();
-      const size = Math.max(rect.width, rect.height) * 2;
-      const x = e.clientX - rect.left - size / 2;
-      const y = e.clientY - rect.top  - size / 2;
+  // ── Router ──────────────────────────────────────────────────────────────
+  function go(page) {
+    if (PAGES.indexOf(page) === -1) return;
+    if (page === "hasil" && !state.hasResult) return;
 
-      const ripple = document.createElement("span");
-      ripple.className = "ripple";
-      Object.assign(ripple.style, {
-        width: size + "px", height: size + "px",
-        left: x + "px", top: y + "px",
-      });
+    $$(".page").forEach(function (el) { el.classList.remove("is-active"); });
+    const target = document.getElementById("page-" + page);
+    if (target) target.classList.add("is-active");
 
-      this.appendChild(ripple);
-      setTimeout(() => ripple.remove(), 600);
+    state.page = page;
+    $$(".rail-link").forEach(function (link) {
+      link.classList.toggle("is-current", link.getAttribute("data-page") === page);
     });
-  };
-
-  document.querySelectorAll(".btn, .btn-cam").forEach(attach);
-  // Tombol yang baru muncul belakangan (setelah render hasil / tab lain)
-  setTimeout(() => document.querySelectorAll(".btn, .btn-cam").forEach(attach), 1500);
-}
-
-// ── Animate Counter ───────────────────────────────────────────────────────
-/**
- * Animate a number from 0 to target value in an element.
- * @param {HTMLElement} el - The element whose textContent to animate
- * @param {number} target - Target number (e.g. 85 for "85%")
- * @param {string} suffix - Suffix to append (e.g. "%")
- * @param {number} duration - Animation duration in ms
- */
-function animateCounter(el, target, suffix = "%", duration = 1200) {
-  if (!el) return;
-  const start = performance.now();
-  const startVal = 0;
-
-  function update(now) {
-    const elapsed = now - start;
-    const progress = Math.min(elapsed / duration, 1);
-    // Ease out cubic
-    const eased = 1 - Math.pow(1 - progress, 3);
-    const current = Math.round(startVal + (target - startVal) * eased);
-    el.textContent = current + suffix;
-    if (progress < 1) requestAnimationFrame(update);
+    closeMenu();
+    window.scrollTo(0, 0);
+    // Beri tahu modul lain (camera.js) — dipakai untuk melepas kamera saat
+    // pengguna pindah lembar, tanpa polling.
+    window.dispatchEvent(new CustomEvent("ci:page", { detail: { page: page } }));
   }
 
-  requestAnimationFrame(update);
-}
+  function unlockResult() {
+    state.hasResult = true;
+    ["nav-hasil", "mobile-nav-hasil"].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove("is-locked");
+      el.removeAttribute("aria-disabled");
+    });
+  }
+
+  // ── Tema ────────────────────────────────────────────────────────────────
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    const button = document.getElementById("theme-toggle");
+    if (button) button.setAttribute("aria-pressed", theme === "light" ? "true" : "false");
+  }
+
+  function initTheme() {
+    const stored = window.localStorage ? localStorage.getItem("ci-theme") : null;
+    const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+    applyTheme(stored || (prefersLight ? "light" : "dark"));
+
+    const button = document.getElementById("theme-toggle");
+    if (!button) return;
+    button.addEventListener("click", function () {
+      const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(next);
+      try { localStorage.setItem("ci-theme", next); } catch (error) { /* mode privat */ }
+    });
+  }
+
+  // ── Menu ponsel ─────────────────────────────────────────────────────────
+  function closeMenu() {
+    const nav = document.getElementById("mobile-nav");
+    const toggle = document.getElementById("nav-toggle");
+    if (nav) nav.classList.remove("is-open");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+  }
+
+  function pushHash(page) {
+    const map = { landing: "#beranda", analisis: "#analisis", hasil: "#hasil" };
+    if (window.location.hash !== map[page]) {
+      history.pushState({ page: page }, "", map[page]);
+    }
+  }
+
+  function initNav() {
+    document.addEventListener("click", function (event) {
+      const link = event.target.closest("[data-page]");
+      if (!link) return;
+      event.preventDefault();
+      if (link.classList.contains("is-locked")) return;
+      const page = link.getAttribute("data-page");
+      go(page);
+      pushHash(page);
+    });
+
+    const toggle = document.getElementById("nav-toggle");
+    const nav = document.getElementById("mobile-nav");
+    if (toggle && nav) {
+      toggle.addEventListener("click", function () {
+        const open = nav.classList.toggle("is-open");
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    }
+
+    // Satu entri riwayat per lembar: tombol back browser tidak memuat ulang.
+    window.addEventListener("popstate", function (event) {
+      const page = (event.state && event.state.page) || "landing";
+      if (page !== state.page) go(page);
+    });
+    history.replaceState({ page: "landing" }, "", "#beranda");
+  }
+
+  // ── Penyajian hasil ─────────────────────────────────────────────────────
+  function renderScore(key, pct, isWinner) {
+    const marks = document.getElementById("marks-" + key);
+    const pctEl = document.getElementById("pct-" + key);
+    const row = document.querySelector('.score-row[data-score="' + key + '"]');
+    if (marks) {
+      const filled = Math.max(0, Math.min(MARK_COUNT, Math.round((Number(pct) || 0) / 100 * MARK_COUNT)));
+      let html = "";
+      for (let i = 0; i < MARK_COUNT; i++) html += '<i class="' + (i < filled ? "on" : "") + '"></i>';
+      marks.innerHTML = html;
+    }
+    if (pctEl) pctEl.textContent = (Number(pct) || 0) + "%";
+    if (row) row.setAttribute("data-win", isWinner ? "true" : "false");
+  }
+
+  function renderPalette(containerId, colors) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = (colors || []).map(function (color) {
+      const name = CI.escapeHtml(color.name);
+      const hex = CI.escapeHtml(color.hex);
+      return '<button class="palet" type="button" data-hex="' + hex + '" data-name="' + name + '">' +
+        '<span class="chip" style="background:' + hex + '"></span>' +
+        '<span class="name">' + name + "<span>" + hex.toUpperCase() + "</span></span>" +
+        "</button>";
+    }).join("");
+  }
+
+  function renderMakeup(makeup) {
+    const el = document.getElementById("makeup-content");
+    if (!el || !makeup) return;
+    const chips = function (items) {
+      return '<div class="chips">' + (items || []).map(function (item) {
+        return '<span class="chip-item"><span class="chip-dot" style="background:' +
+          CI.escapeHtml(item.color) + '"></span>' + CI.escapeHtml(item.name) + "</span>";
+      }).join("") + "</div>";
+    };
+    const row = function (label, body) {
+      return '<div class="makeup-row"><dt>' + label + "</dt><dd>" + body + "</dd></div>";
+    };
+    el.innerHTML = '<dl class="makeup-list">' +
+      row("Alas bedak", CI.escapeHtml(makeup.foundation)) +
+      row("Perona pipi", CI.escapeHtml(makeup.blush)) +
+      row("Lipstik", chips(makeup.lipstick)) +
+      row("Perona mata", chips(makeup.eyeshadow)) +
+      row("Pensil mata", CI.escapeHtml(makeup.eyeliner)) +
+      "</dl>";
+  }
+
+  function renderFashion(fashion) {
+    const el = document.getElementById("fashion-content");
+    if (!el || !fashion) return;
+    const list = function (items) {
+      return "<ul>" + (items || []).map(function (item) {
+        return "<li>" + CI.escapeHtml(item) + "</li>";
+      }).join("") + "</ul>";
+    };
+    const tags = (fashion.accessories || []).map(function (item) {
+      return '<span class="chip-item">' + CI.escapeHtml(item) + "</span>";
+    }).join("");
+    el.innerHTML = '<div class="fashion-grid">' +
+      '<div class="fashion-col"><h4>Kasual</h4>' + list(fashion.casual) + "</div>" +
+      '<div class="fashion-col"><h4>Formal</h4>' + list(fashion.formal) + "</div>" +
+      '<div class="fashion-col"><h4>Aksesori</h4><div class="chips">' + tags + "</div></div>" +
+      "</div>";
+  }
+
+  function num(value) {
+    return String(value == null ? "-" : value).replace(".", ",");
+  }
+
+  function renderResult(data) {
+    const season = data.season || {};
+    const skin = data.skin_color || { hsl: {} };
+    const rule = (data.classification && data.classification.rule) || {};
+    const scores = (data.classification && data.classification.scores) || {};
+
+    const photo = document.getElementById("print-photo");
+    const empty = document.getElementById("print-empty");
+    if (photo && data.annotated_image) {
+      photo.src = data.annotated_image;
+      photo.hidden = false;
+      if (empty) empty.hidden = true;
+    }
+
+    const faceNote = document.getElementById("print-face-note");
+    if (faceNote) {
+      faceNote.textContent = "Wajah terdeteksi OpenCV";
+    }
+    const boxNote = document.getElementById("print-box-note");
+    if (boxNote) {
+      const box = data.face_box;
+      boxNote.textContent = box ? "kotak " + box.w + "×" + box.h + " px" : "";
+    }
+
+    const swatch = document.getElementById("skin-swatch");
+    if (swatch) swatch.style.background = skin.hex || "#000";
+    const hexEl = document.getElementById("skin-hex");
+    if (hexEl) hexEl.textContent = (skin.hex || "").toUpperCase();
+    const hslEl = document.getElementById("skin-hsl");
+    if (hslEl && skin.hsl) {
+      hslEl.textContent = "H " + num(skin.hsl.h) + "° · S " + num(skin.hsl.s) + "% · L " + num(skin.hsl.l) + "%";
+    }
+
+    const pixels = document.getElementById("m-pixels");
+    if (pixels) {
+      if (skin.fallback) {
+        pixels.textContent = "seluruh area";
+      } else {
+        pixels.textContent = skin.pixels == null ? "-" : Number(skin.pixels).toLocaleString("id-ID");
+      }
+    }
+    const faceField = document.getElementById("m-face");
+    if (faceField) {
+      faceField.textContent = data.face_detected && data.face_box
+        ? Math.round((data.face_box.w * data.face_box.h) / 1000) + "k px"
+        : "tidak ada";
+    }
+    const warm = document.getElementById("m-warm");
+    if (warm) {
+      warm.textContent = rule.warm == null
+        ? "-"
+        : (rule.warm ? "hangat" : "dingin") + " · H " + num(rule.hue) + "°";
+    }
+    const depth = document.getElementById("m-depth");
+    if (depth) {
+      depth.textContent = rule.light == null
+        ? "-"
+        : (rule.light ? "terang" : "gelap") + " · L " + num(rule.lightness) + "% (ambang " + rule.light_threshold + "%)";
+    }
+
+    const seasonEl = document.getElementById("result-season");
+    if (seasonEl) seasonEl.textContent = season.name_id || "-";
+    const typeEl = document.getElementById("result-type");
+    if (typeEl) typeEl.textContent = season.type || "-";
+    const koreanEl = document.getElementById("result-korean");
+    if (koreanEl) koreanEl.textContent = season.korean_name || "";
+    const descEl = document.getElementById("result-desc");
+    if (descEl) descEl.textContent = season.description || "";
+    const keywords = document.getElementById("result-keywords");
+    if (keywords) {
+      keywords.innerHTML = (season.keywords || []).map(function (word) {
+        return "<li>" + CI.escapeHtml(word) + "</li>";
+      }).join("");
+    }
+
+    const winner = data.classification && data.classification.winner;
+    Object.keys(scores).forEach(function (key) {
+      renderScore(key, scores[key], key === winner);
+    });
+
+    renderPalette("best-palette", season.best_colors);
+    renderPalette("avoid-palette", season.avoid_colors);
+    renderMakeup(season.makeup);
+    renderFashion(season.fashion);
+
+    state.data = data;
+  }
+
+  function showResult(data) {
+    unlockResult();
+    // Analisis baru = foto baru. Keluaran AI lama (dan penanda "sudah jalan")
+    // harus dibuang, kalau tidak lembar ini menampilkan bacaan foto sebelumnya
+    // sementara angkanya sudah berganti.
+    state.aiRuns = {};
+    ["advisor-out", "makeup-ai-out", "outfit-out", "celebrity-grid"].forEach(function (id) {
+      const node = document.getElementById(id);
+      if (node) node.innerHTML = "";
+    });
+    const status = document.getElementById("celebrity-status");
+    if (status) status.textContent = "";
+    renderResult(data);
+    const skeleton = document.getElementById("result-skeleton");
+    const content = document.getElementById("result-content");
+    if (skeleton) skeleton.hidden = true;
+    if (content) {
+      content.hidden = false;
+      content.classList.remove("is-revealed");
+      void content.offsetWidth; // paksa reflow supaya animasi jalan lagi
+      content.classList.add("is-revealed");
+    }
+    go("hasil");
+    pushHash("hasil");
+
+    if (window.AI_ENABLED) runAdvisor(true);
+    loadCelebrities(true);
+    if (window.Cam && window.Cam.stop) window.Cam.stop();
+  }
+
+  function showSkeleton() {
+    const skeleton = document.getElementById("result-skeleton");
+    const content = document.getElementById("result-content");
+    if (skeleton) skeleton.hidden = false;
+    if (content) content.hidden = true;
+    unlockResult();
+    go("hasil");
+  }
+
+  // ── Panel AI ────────────────────────────────────────────────────────────
+  function setAiLoading(out, text) {
+    if (!out) return;
+    out.innerHTML = '<div class="ai-loading"><span class="dots"><span></span><span></span><span></span></span>' +
+      CI.escapeHtml(text) + "</div>";
+  }
+
+  function setAiText(out, text) {
+    if (!out) return;
+    out.innerHTML = '<div class="ai-card">' + CI.formatAiText(text) + "</div>";
+  }
+
+  function setAiError(out, text) {
+    if (!out) return;
+    out.innerHTML = '<div class="ai-card ai-error">' + CI.escapeHtml(text) + "</div>";
+  }
+
+  async function runAdvisor(auto) {
+    const out = document.getElementById("advisor-out");
+    if (!out) return;
+    if (auto && state.aiRuns.advisor) return;
+    state.aiRuns.advisor = true;
+    setAiLoading(out, "Membaca foto dan paletmu…");
+    try {
+      const data = await CI.aiStyle();
+      setAiText(out, data.result);
+      const note = document.getElementById("advisor-note");
+      if (note) note.textContent = "Dijalankan otomatis setelah analisis (" + (data.model || "model") + ").";
+    } catch (error) {
+      setAiError(out, error.message + " Tekan “Jalankan ulang bacaan gaya” untuk mencoba lagi.");
+      state.aiRuns.advisor = false;
+    }
+  }
+
+  async function runMakeup() {
+    const out = document.getElementById("makeup-ai-out");
+    const btn = document.getElementById("btn-makeup");
+    if (btn) btn.disabled = true;
+    setAiLoading(out, "Menyusun saran dandanan…");
+    try {
+      const data = await CI.aiMakeup();
+      setAiText(out, data.result);
+    } catch (error) {
+      setAiError(out, error.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function runOutfit() {
+    const out = document.getElementById("outfit-out");
+    const btn = document.getElementById("btn-outfit");
+    if (!state.outfitB64) {
+      setAiError(out, "Pilih foto outfit dulu.");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    setAiLoading(out, "Menilai outfit terhadap paletmu…");
+    try {
+      const data = await CI.aiOutfit(state.outfitB64);
+      setAiText(out, data.result);
+    } catch (error) {
+      setAiError(out, error.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ── Selebriti ───────────────────────────────────────────────────────────
+  function initials(name) {
+    return String(name || "?").trim().split(/\s+/).slice(0, 2).map(function (part) {
+      return part.charAt(0).toUpperCase();
+    }).join("");
+  }
+
+  function celebCard(item) {
+    const name = CI.escapeHtml(item.name);
+    const origin = CI.escapeHtml(item.origin || "");
+    const photo = CI.escapeHtml(item.photo_url || "");
+    const credit = CI.escapeHtml(item.credit_url || "#");
+    // Monogram selalu dirender di bawah foto: kalau foto gagal (404 Wikipedia)
+    // kartu tetap utuh, bukan kotak kosong.
+    return '<article class="celeb">' +
+      '<div class="celeb-photo">' +
+        '<span class="celeb-mono" aria-hidden="true">' + initials(item.name) + "</span>" +
+        (photo ? '<img src="' + photo + '" alt="Foto ' + name + '" loading="lazy" onerror="this.remove()">' : "") +
+      "</div>" +
+      '<div class="celeb-meta"><span class="celeb-name">' + name + "</span>" +
+        '<span class="celeb-origin">' + origin + "</span>" +
+        '<a class="celeb-credit" href="' + credit + '" target="_blank" rel="noopener">Wikipedia</a>' +
+      "</div></article>";
+  }
+
+  function celebSkeleton(count) {
+    let html = "";
+    for (let i = 0; i < count; i++) {
+      html += '<article class="celeb is-skeleton"><div class="celeb-photo"></div>' +
+        '<div class="celeb-meta"><span class="celeb-name">&nbsp;</span></div></article>';
+    }
+    return html;
+  }
+
+  async function loadCelebrities(auto) {
+    const grid = document.getElementById("celebrity-grid");
+    const status = document.getElementById("celebrity-status");
+    if (!grid) return;
+
+    const cached = state.data && state.data.season && state.data.season.celebrities;
+    if (cached && cached.length) {
+      grid.innerHTML = cached.map(celebCard).join("");
+      if (status) status.textContent = "Foto dimuat dari Wikipedia/Wikimedia saat kartu terlihat.";
+      return;
+    }
+    if (!window.AI_ENABLED) {
+      grid.innerHTML = "";
+      if (status) status.textContent = "Penyedia AI belum dikonfigurasi, jadi daftar selebriti tidak bisa dibuat.";
+      return;
+    }
+    if (auto && state.aiRuns.celebs) return;
+    state.aiRuns.celebs = true;
+
+    grid.innerHTML = celebSkeleton(4);
+    if (status) status.textContent = "Menyusun daftar selebriti dengan tipe warna yang sama…";
+    try {
+      const data = await CI.aiCelebrities();
+      const list = (data.celebrities || []).filter(function (item) { return item && item.name; });
+      if (!list.length) {
+        grid.innerHTML = "";
+        if (status) status.textContent = "Model tidak mengembalikan daftar yang valid. Jalankan analisis ulang untuk mencoba lagi.";
+        state.aiRuns.celebs = false;
+        return;
+      }
+      grid.innerHTML = list.map(celebCard).join("");
+      if (status) status.textContent = "Foto: Wikipedia/Wikimedia (lisensi bebas), disimpan di cache server.";
+    } catch (error) {
+      grid.innerHTML = "";
+      if (status) status.textContent = error.message;
+      state.aiRuns.celebs = false;
+    }
+  }
+
+  // ── Lembar (tab) ────────────────────────────────────────────────────────
+  function initSheets() {
+    $$(".sheet-tab").forEach(function (tab) {
+      tab.addEventListener("click", function () {
+        const name = tab.getAttribute("data-sheet");
+        $$(".sheet-tab").forEach(function (other) {
+          const active = other === tab;
+          other.classList.toggle("is-active", active);
+          other.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        $$(".sheet-panel").forEach(function (panel) {
+          panel.classList.toggle("is-active", panel.getAttribute("data-sheet-panel") === name);
+        });
+        if (name === "selebriti") loadCelebrities(false);
+      });
+    });
+  }
+
+  // ── PDF ─────────────────────────────────────────────────────────────────
+  async function exportPdf() {
+    const btn = document.getElementById("btn-pdf");
+    const status = document.getElementById("pdf-status");
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = "Menyiapkan PDF…";
+    try {
+      const res = await fetch("/api/export/pdf");
+      if (!res.ok) {
+        const data = await res.json().catch(function () { return {}; });
+        throw new Error(data.error || "PDF gagal dibuat.");
+      }
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+      const filename = match ? match[1].replace(/['"]/g, "") : "ColorInsight_hasil.pdf";
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      if (status) status.textContent = "PDF terunduh.";
+      toast("PDF terunduh: " + filename, "ok");
+    } catch (error) {
+      if (status) status.textContent = "";
+      toast(error.message, "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  // ── ColorAI ─────────────────────────────────────────────────────────────
+  const CHAT_MAX_PAIRS = 8;
+  const chatHistory = [];
+
+  function appendChat(text, role) {
+    const log = document.getElementById("chat-messages");
+    if (!log) return null;
+    const row = document.createElement("div");
+    row.className = "chat-row " + role;
+    const p = document.createElement("p");
+    p.innerHTML = CI.formatAiText(text);
+    row.appendChild(p);
+    log.appendChild(row);
+    log.scrollTop = log.scrollHeight;
+    return row;
+  }
+
+  async function sendChat(event) {
+    if (event) event.preventDefault();
+    const input = document.getElementById("chat-input");
+    const send = document.getElementById("chat-send");
+    const message = ((input && input.value) || "").trim();
+    if (!message) return;
+
+    input.value = "";
+    appendChat(message, "user");
+    if (send) send.disabled = true;
+    const thinking = appendChat("…", "ai");
+
+    try {
+      const result = await CI.aiChat(message, chatHistory);
+      if (thinking) thinking.remove();
+      appendChat(result.reply, "ai");
+      if (!result.rejected) {
+        chatHistory.push({ role: "user", content: message });
+        chatHistory.push({ role: "model", content: result.reply });
+        if (chatHistory.length > CHAT_MAX_PAIRS * 2) {
+          chatHistory.splice(0, chatHistory.length - CHAT_MAX_PAIRS * 2);
+        }
+      }
+    } catch (error) {
+      if (thinking) thinking.remove();
+      appendChat("Koneksi gagal: " + error.message, "ai");
+    } finally {
+      if (send) send.disabled = false;
+      if (input) input.focus();
+    }
+  }
+
+  function initChat() {
+    const fab = document.getElementById("chat-fab");
+    const panel = document.getElementById("chat-panel");
+    const close = document.getElementById("chat-close");
+    const form = document.getElementById("chat-form");
+    if (!fab || !panel) return;
+
+    const setOpen = function (open) {
+      panel.hidden = !open;
+      fab.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        const input = document.getElementById("chat-input");
+        if (input) input.focus();
+      }
+    };
+
+    fab.addEventListener("click", function () { setOpen(panel.hidden); });
+    if (close) close.addEventListener("click", function () { setOpen(false); });
+    if (form) form.addEventListener("submit", sendChat);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !panel.hidden) setOpen(false);
+    });
+  }
+
+  // ── Inisialisasi ────────────────────────────────────────────────────────
+  document.addEventListener("DOMContentLoaded", function () {
+    initTheme();
+    initNav();
+    initSheets();
+    initChat();
+
+    const pdf = document.getElementById("btn-pdf");
+    if (pdf) pdf.addEventListener("click", exportPdf);
+
+    const advisor = document.getElementById("btn-advisor");
+    if (advisor) advisor.addEventListener("click", function () { runAdvisor(false); });
+
+    const makeup = document.getElementById("btn-makeup");
+    if (makeup) makeup.addEventListener("click", runMakeup);
+
+    const outfit = document.getElementById("btn-outfit");
+    if (outfit) outfit.addEventListener("click", runOutfit);
+
+    document.addEventListener("click", function (event) {
+      const button = event.target.closest(".palet");
+      if (!button) return;
+      const hex = button.getAttribute("data-hex") || "";
+      const name = button.getAttribute("data-name") || "";
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(hex).then(function () {
+        toast(name + " disalin (" + hex.toUpperCase() + ")", "ok", 2600);
+      }).catch(function () {});
+    });
+  });
+
+  window.App = {
+    go: go,
+    toast: toast,
+    showResult: showResult,
+    showSkeleton: showSkeleton,
+    unlockResult: unlockResult,
+    loadCelebrities: loadCelebrities,
+    pushHash: pushHash,
+    state: state
+  };
+})();

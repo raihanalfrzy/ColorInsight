@@ -1,873 +1,527 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ColorInsight — Temukan Warna Personal Kamu</title>
-  <meta name="description" content="Analisis personal color berbasis AI. Temukan tipe warna musim kamu dengan deteksi wajah real-time (OpenCV Python) dan Gemini AI.">
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
-
-  <style>
-    /* ══════════════════════════════════════════════
-       SPA PAGE SYSTEM
-       3 halaman terpisah: landing | analisis | hasil
-    ══════════════════════════════════════════════ */
-    html, body {
-      height: 100%;
-      overflow: hidden;   /* scroll dikelola tiap halaman sendiri */
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ColorInsight — satu foto, empat angka, satu musim</title>
+<meta name="description" content="Analisis personal color: wajah dideteksi OpenCV di server Python, warna kulit dihitung NumPy, musim diputuskan aturan ambang. Angkanya ditampilkan, bukan dikarang.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Special+Elite&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  // Terapkan tema sebelum CSS dilukis, supaya tidak ada kedipan tema gelap.
+  (function () {
+    try {
+      var stored = localStorage.getItem("ci-theme");
+      var prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+      document.documentElement.setAttribute("data-theme", stored || (prefersLight ? "light" : "dark"));
+    } catch (e) {
+      document.documentElement.setAttribute("data-theme", "dark");
     }
-
-    #app-wrapper {
-      position: fixed;
-      inset: 0;
-      overflow: hidden;
-    }
-
-    /* Setiap halaman menumpuk, hanya yang aktif terlihat */
-    .app-page {
-      position: absolute;
-      inset: 0;
-      top: 64px;                  /* tinggi navbar */
-      overflow-y: auto;
-      overflow-x: hidden;
-      opacity: 0;
-      transform: translateY(40px);
-      transition: opacity .5s cubic-bezier(.4,0,.2,1),
-                  transform .5s cubic-bezier(.4,0,.2,1);
-      pointer-events: none;
-      will-change: opacity, transform;
-    }
-
-    .app-page.page-active {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: all;
-    }
-
-    /* Halaman yang keluar ke atas */
-    .app-page.page-exit {
-      opacity: 0;
-      transform: translateY(-30px);
-    }
-
-    /* ── Kamera UI ── */
-    .camera-wrap {
-      position: relative;
-      border-radius: var(--radius-xl);
-      overflow: hidden;
-      background: #000;
-      aspect-ratio: 4/3;
-      width: 100%;
-      max-height: 60vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    #camera-video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      transform: scaleX(-1);
-    }
-    #camera-overlay {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-    }
-    .camera-placeholder {
-      text-align: center;
-      color: var(--text-muted);
-      padding: var(--space-2xl);
-    }
-    .btn-cam {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 10px 20px; border-radius: var(--radius-full);
-      font-family: 'Outfit', sans-serif; font-size: .875rem; font-weight: 600;
-      cursor: pointer; border: 1px solid var(--border-subtle);
-      background: rgba(255,255,255,.06); color: var(--text-primary);
-      transition: all var(--duration-fast) var(--ease-smooth);
-    }
-    .btn-cam:hover { background: rgba(255,255,255,.12); }
-    .btn-cam.primary {
-      background: linear-gradient(135deg, var(--brand-primary), var(--brand-secondary));
-      border-color: transparent; box-shadow: 0 4px 15px rgba(201,125,110,.3);
-    }
-    .btn-cam.danger { background:rgba(220,80,80,.12); border-color:rgba(220,80,80,.25); color:#e08080; }
-    .btn-cam.active { background: linear-gradient(135deg, var(--brand-primary), var(--brand-secondary)); border-color: transparent; }
-    .input-mode-tabs {
-      display: flex; gap: 8px; margin-bottom: var(--space-lg); padding: 6px;
-      background: rgba(255,255,255,.04); border-radius: var(--radius-full);
-      border: 1px solid var(--border-subtle); width: fit-content;
-    }
-    .mode-tab-btn {
-      padding: 8px 20px; border-radius: var(--radius-full); border: none;
-      background: transparent; color: var(--text-secondary);
-      font-family: 'Outfit', sans-serif; font-size: .875rem; font-weight: 600;
-      cursor: pointer; transition: all var(--duration-fast) var(--ease-smooth);
-    }
-    .mode-tab-btn.active {
-      background: linear-gradient(135deg, var(--brand-primary), var(--brand-secondary));
-      color: white; box-shadow: 0 2px 10px rgba(201,125,110,.3);
-    }
-    .camera-status-bar { margin-top: var(--space-sm); font-size: .8rem; display:flex; align-items:center; gap:6px; min-height:24px; }
-    .camera-controls { display:flex; gap:var(--space-sm); flex-wrap:wrap; margin-top:var(--space-md); }
-    #capture-box {
-      margin-top: var(--space-md); border-radius: var(--radius-lg); overflow:hidden;
-      border: 2px solid rgba(201,125,110,.3); background:var(--bg-card); display:none;
-    }
-    #capture-preview { width:100%; max-height:200px; object-fit:cover; display:none; }
-    #annotated-image { width:100%; border-radius:var(--radius-xl); display:none; }
-    #realtime-indicator {
-      display:none; position:fixed; top:80px; right:var(--space-lg);
-      padding:8px 16px; background:rgba(201,125,110,.15);
-      border:1px solid rgba(201,125,110,.3); border-radius:var(--radius-full);
-      font-size:.75rem; font-weight:700; color:var(--brand-primary);
-      backdrop-filter:blur(10px); z-index:200;
-    }
-    .ai-status-pill {
-      display: inline-flex; align-items:center; gap:6px;
-      padding:6px 14px; background:rgba(255,255,255,.05);
-      border:1px solid var(--border-subtle); border-radius:var(--radius-full);
-      font-size:.75rem; font-weight:600;
-    }
-    .keyword-tag {
-      padding:6px 14px; background:rgba(255,255,255,.07);
-      border:1px solid rgba(255,255,255,.1); border-radius:999px;
-      font-size:.8rem; font-weight:600;
-    }
-    .color-chip {
-      display:flex; align-items:center; gap:6px; padding:6px 12px;
-      background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08);
-      border-radius:999px;
-    }
-    .color-chip span { width:12px; height:12px; border-radius:50%; border:1px solid rgba(255,255,255,.2); flex-shrink:0; }
-    .color-chip { font-size:.8rem; }
-    .chip-row { display:flex; flex-wrap:wrap; gap:8px; }
-    .fashion-item {
-      padding:6px 0; font-size:.9rem;
-      border-bottom:1px solid rgba(255,255,255,.05); color:var(--text-secondary);
-    }
-    .acc-tag {
-      padding:6px 14px; background:rgba(255,255,255,.06);
-      border:1px solid rgba(255,255,255,.1); border-radius:999px; font-size:.85rem;
-    }
-    .loading-row { display:flex; gap:12px; align-items:center; padding:var(--space-lg); color:var(--text-muted); }
-    .python-badge {
-      display:inline-flex; align-items:center; gap:6px;
-      padding:4px 12px; background:rgba(52,105,167,.15);
-      border:1px solid rgba(52,105,167,.3); border-radius:var(--radius-full);
-      font-size:.75rem; font-weight:700; color:#5897d4; margin-bottom:var(--space-md);
-    }
-
-    /* ── Page back button ── */
-    .page-back-btn {
-      display: inline-flex; align-items: center; gap: 8px;
-      padding: 8px 18px; border-radius: var(--radius-full);
-      background: rgba(255,255,255,.06); border: 1px solid var(--border-subtle);
-      color: var(--text-secondary); font-family: 'Outfit', sans-serif;
-      font-size: .875rem; font-weight: 600; cursor: pointer;
-      transition: all var(--duration-fast) var(--ease-smooth);
-      margin-bottom: var(--space-xl);
-    }
-    .page-back-btn:hover { background: rgba(255,255,255,.12); color: var(--text-primary); }
-
-    /* ── Nav page indicator ── */
-    .nav-page-indicator {
-      display: flex; gap: 6px; align-items: center;
-    }
-    .page-dot {
-      width: 6px; height: 6px; border-radius: 50%;
-      background: rgba(255,255,255,.2);
-      transition: all var(--duration-base) var(--ease-smooth);
-      cursor: pointer;
-    }
-    .page-dot.active {
-      width: 18px; border-radius: 3px;
-      background: var(--brand-primary);
-    }
-
-    /* ── Navbar di layar sempit ──────────────────────────────────────────
-       Logo + pill status AI + theme toggle + hamburger lebih lebar dari
-       viewport 390px, sehingga hamburger terdorong keluar layar (menu mobile
-       tidak bisa dibuka). Di sini item yang tidak penting disembunyikan dan
-       logo diizinkan menyusut. Aturan ini harus di file ini (bukan styles.css)
-       karena inline style menang atas stylesheet eksternal. */
-    @media (max-width: 600px) {
-      .nav-inner { padding: 0 12px; gap: 8px; }
-      .nav-page-indicator { display: none; }
-      .nav-logo { min-width: 0; flex: 0 1 auto; }
-      .nav-logo span {
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      }
-      .ai-status-pill { padding: 5px 10px; font-size: .7rem; flex-shrink: 0; }
-      .theme-toggle, .nav-hamburger { width: 40px; height: 40px; flex-shrink: 0; }
-    }
-
-    /* Di bawah 430px, label "AI Nonaktif" memakan ruang sehingga nama aplikasi
-       terpotong. Sisakan titik statusnya saja (keterangan tetap di title). */
-    @media (max-width: 430px) {
-      .ai-status-text { display: none; }
-      .ai-status-pill { padding: 6px 8px; }
-    }
-  </style>
+  })();
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
 </head>
 <body>
 
-  <!-- Real-time Indicator -->
-  <div id="realtime-indicator">🔄 Real-time • <span id="realtime-time">--:--</span></div>
+<!-- Ikon digambar, satu ketebalan garis, tanpa emoji -->
+<svg width="0" height="0" aria-hidden="true" focusable="false" class="sprite">
+  <defs>
+    <symbol id="i-shutter" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="4.6" fill="currentColor"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5h3.2l1.4-2h8.8l1.4 2H21v10H3z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M3 12h17m-5-5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.2-4.2M12 15l4.2-4.2M4 18.5h16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5 10 17 19 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="currentColor"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 13.6-3.6M20 15a8 8 0 0 1-13.6 3.6M17 3v3h-3M7 21v-3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.4 8.4 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></symbol>
+  </defs>
+</svg>
 
-  <!-- Pass konfigurasi server ke JS (dari config.py) -->
-  <script>
-    window.AI_ENABLED = {{ ai_enabled | tojson }};
-    window.AI_PROVIDER_LABEL = {{ ai_provider_label | tojson }};
-    window.REALTIME_INTERVAL_MS = {{ realtime_interval_ms | int }};
-  </script>
+<!-- Rel atas: nomor lembar, bukan titik dekoratif -->
+<header class="rail" id="navbar">
+  <div class="rail-in">
+    <a class="brand" href="#" data-page="landing">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">ColorInsight</span>
+      <span class="brand-sub">ruang cuci</span>
+    </a>
 
-  <!-- ── Navbar ── -->
-  <nav class="navbar" id="navbar">
-    <div class="container nav-inner">
-      <a href="#" class="nav-logo" onclick="navigateTo('landing');return false;">
-        <div class="nav-logo-icon">🎨</div><span>ColorInsight</span>
-      </a>
-      <ul class="nav-links" id="nav-links-main">
-        <li><a href="#" onclick="navigateTo('landing');return false;">Beranda</a></li>
-        <li><a href="#" onclick="navigateTo('analisis');return false;">Analisis</a></li>
-        <li><a href="#" onclick="navigateTo('hasil');return false;" id="nav-hasil" style="opacity:.4;pointer-events:none">Hasilku</a></li>
-      </ul>
-      <!-- Dot page indicator -->
-      <div class="nav-page-indicator" id="page-dots">
-        <div class="page-dot active" onclick="navigateTo('landing')" title="Beranda"></div>
-        <div class="page-dot" onclick="navigateTo('analisis')" title="Analisis"></div>
-        <div class="page-dot" id="dot-hasil" onclick="navigateTo('hasil')" title="Hasilku" style="opacity:.3;cursor:default"></div>
-      </div>
-      <!-- Right-side controls -->
-      <div style="display:flex;align-items:center;gap:10px">
-        <!-- Theme Toggle -->
-        <button class="theme-toggle" id="theme-toggle" title="Toggle dark/light mode" aria-label="Toggle theme">
-          <span class="icon-moon">🌙</span>
-          <span class="icon-sun">☀️</span>
-        </button>
-        <div class="ai-status-pill" title="{% if ai_enabled %}{{ ai_provider_label }} aktif{% else %}{{ ai_provider_label }} nonaktif{% endif %}">
-          {% if ai_enabled %}
-            <span style="color:#6ec98e">🟢</span><span class="ai-status-text"> AI Aktif</span>
-          {% else %}
-            <span style="color:#e08080">🔴</span><span class="ai-status-text"> AI Nonaktif</span>
-          {% endif %}
-        </div>
-        <!-- Hamburger (mobile only) -->
-        <button class="nav-hamburger" id="nav-hamburger" aria-label="Menu">
-          <span></span><span></span><span></span>
-        </button>
-      </div>
+    <nav class="rail-nav" aria-label="Halaman">
+      <a href="#" data-page="landing" class="rail-link is-current"><b>01</b> Beranda</a>
+      <a href="#" data-page="analisis" class="rail-link"><b>02</b> Analisis</a>
+      <a href="#" data-page="hasil" class="rail-link is-locked" id="nav-hasil" aria-disabled="true"><b>03</b> Hasil</a>
+    </nav>
+
+    <div class="rail-tools">
+      <span class="ai-flag {{ 'is-on' if ai_enabled else 'is-off' }}" title="{{ ai_provider_label }}{{ ' aktif' if ai_enabled else ' belum dikonfigurasi' }}">
+        <span class="ai-dot" aria-hidden="true"></span>{{ 'AI siap' if ai_enabled else 'AI nonaktif' }}
+      </span>
+      <button class="rail-theme" id="theme-toggle" aria-label="Ganti tema terang atau gelap" aria-pressed="false" title="Tema terang / gelap">
+        <svg class="icon-sun" width="18" height="18" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="icon-moon" width="18" height="18" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <button class="rail-menu" id="nav-toggle" aria-label="Menu" aria-expanded="false">
+        <svg width="22" height="22" aria-hidden="true"><use href="#i-menu"/></svg>
+      </button>
     </div>
-  </nav>
+  </div>
+</header>
 
-  <!-- Mobile Nav Overlay -->
-  <div class="mobile-nav-overlay" id="mobile-nav">
-    <a href="#" onclick="closeMobileNav();navigateTo('landing');return false;">🏠 Beranda</a>
-    <a href="#" onclick="closeMobileNav();navigateTo('analisis');return false;">📸 Analisis</a>
-    <a href="#" onclick="closeMobileNav();navigateTo('hasil');return false;" id="mobile-nav-hasil" style="opacity:.4;pointer-events:none">✨ Hasilku</a>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Menu">
+  <a href="#" data-page="landing"><b>01</b> Beranda</a>
+  <a href="#" data-page="analisis"><b>02</b> Analisis</a>
+  <a href="#" data-page="hasil" class="is-locked" id="mobile-nav-hasil"><b>03</b> Hasil</a>
+</nav>
+
+<main id="app">
+
+<!-- ═══════════════════════════════════════════════════════════════════
+     LEMBAR 01 — BERANDA
+     ═══════════════════════════════════════════════════════════════════ -->
+<section class="page is-active" id="page-landing">
+
+  <div class="room">
+    <div class="opening">
+      <h1 class="display">Satu foto masuk. Angkanya keluar. <em>Musimnya tercetak.</em></h1>
+      <p class="opening-lede">
+        Kamera mengambil satu frame. Server Python menandai wajah dengan OpenCV, menghitung
+        H, S, dan L dari piksel kulit, lalu memutuskan satu dari empat musim. Tidak ada angka
+        yang dikarang model bahasa — model baru menulis saran setelah angkanya jadi.
+      </p>
+
+      <div class="opening-act">
+        <button class="shutter" id="btn-start-landing">
+          <svg width="20" height="20" aria-hidden="true"><use href="#i-shutter"/></svg>
+          <span>Mulai cetak</span>
+        </button>
+        <label class="drop-inline" id="drop-landing" for="file-landing">
+          <svg width="16" height="16" aria-hidden="true"><use href="#i-upload"/></svg>
+          <span>atau pilih berkas foto</span>
+          <input type="file" id="file-landing" accept="image/jpeg,image/png,image/webp,image/heic" hidden>
+        </label>
+      </div>
+      <p class="opening-note">JPG · PNG · WEBP · maks {{ max_upload_mb }} MB — diperiksa di browser sebelum diunggah</p>
+    </div>
+
+    <!-- Lembar kontak: empat musim sebagai cetakan uji, bukan kartu fitur -->
+    <figure class="sheet" aria-label="Cetakan uji empat musim">
+      <span class="sprocket" aria-hidden="true"></span>
+      <div class="sheet-frames">
+        <div class="frame" data-season="spring">
+          <span class="frame-no">A</span>
+          <div class="frame-print" style="--p1:#F4A29A;--p2:#F7C17A;--p3:#E8876A;--p4:#C8E8A0">
+            <span class="frame-band"></span>
+          </div>
+          <div class="frame-cap"><b>Musim Semi</b><span>hangat · terang</span></div>
+        </div>
+        <div class="frame" data-season="summer">
+          <span class="frame-no">B</span>
+          <div class="frame-print" style="--p1:#B0C8E8;--p2:#D4B0D8;--p3:#E8B8CC;--p4:#C0D8D0">
+            <span class="frame-band"></span>
+          </div>
+          <div class="frame-cap"><b>Musim Panas</b><span>dingin · terang</span></div>
+        </div>
+        <div class="frame" data-season="autumn">
+          <span class="frame-no">C</span>
+          <div class="frame-print" style="--p1:#C4855A;--p2:#8B6040;--p3:#6A8040;--p4:#D4A060">
+            <span class="frame-band"></span>
+          </div>
+          <div class="frame-cap"><b>Musim Gugur</b><span>hangat · gelap</span></div>
+        </div>
+        <div class="frame" data-season="winter">
+          <span class="frame-no">D</span>
+          <div class="frame-print" style="--p1:#1A2A4A;--p2:#C02030;--p3:#F5F5F5;--p4:#C8205A">
+            <span class="frame-band"></span>
+          </div>
+          <div class="frame-cap"><b>Musim Dingin</b><span>dingin · gelap</span></div>
+        </div>
+      </div>
+      <figcaption class="sheet-cap">
+        <span>Cetakan uji — empat musim, satu wajah</span>
+        <span>f/2.8 · 50mm · ISO 400</span>
+      </figcaption>
+    </figure>
+
+    <!-- Margin kanan: contoh keluaran, ditandai sebagai contoh -->
+    <aside class="margin" aria-label="Contoh keluaran">
+    <p class="margin-kicker">Catatan margin</p>
+    <dl class="metrics">
+      <div><dt>warna kulit</dt><dd id="demo-hex">#C89F8C</dd></div>
+      <div><dt>hue</dt><dd id="demo-hue">20,0°</dd></div>
+      <div><dt>saturasi</dt><dd id="demo-sat">30,4%</dd></div>
+      <div><dt>terang</dt><dd id="demo-light">65,5%</dd></div>
+      <div><dt>piksel contoh</dt><dd id="demo-pixels">1.482</dd></div>
+      <div><dt>bidang wajah</dt><dd id="demo-face">0,94</dd></div>
+    </dl>
+    <div class="stamp">
+      <span class="stamp-label">contoh keluaran</span>
+      <span class="stamp-season">Musim Semi</span>
+      <span class="stamp-sub">hangat &amp; terang · 75%</span>
+    </div>
+      <p class="margin-note">Angka di atas keluar dari satu foto uji di mesin ini. Angka Anda akan berbeda.</p>
+    </aside>
   </div>
 
+  <!-- Alur: nomor urut membawa informasi, bukan hiasan -->
+  <section class="pipeline" aria-label="Alur pemrosesan">
+    <h2 class="pipeline-title">Alur satu foto, ujung ke ujung</h2>
+    <ol class="pipeline-list">
+      <li>
+        <span class="pipeline-no">01</span>
+        <b>Kamera browser</b>
+        <p>Frame diambil di klien, diperkecil ke 1024 px, lalu dikirim ke <code>/api/analyze</code>.</p>
+      </li>
+      <li>
+        <span class="pipeline-no">02</span>
+        <b>OpenCV · Haar Cascade</b>
+        <p>Wajah dilacak di server, kotaknya digambar ke foto, area kulit di dalamnya dipotong.</p>
+      </li>
+      <li>
+        <span class="pipeline-no">03</span>
+        <b>NumPy · rata-rata piksel</b>
+        <p>Piksel kulit dirata-ratakan dalam BGR lalu dikonversi ke HSL — bukan tebakan warna dominan.</p>
+      </li>
+      <li>
+        <span class="pipeline-no">04</span>
+        <b>Aturan ambang</b>
+        <p>H 10–45° menentukan hangat, L 58% menentukan terang, sisa skor dibagi ke empat musim.</p>
+      </li>
+      <li>
+        <span class="pipeline-no">05</span>
+        <b>Model bahasa</b>
+        <p>Baru setelah angka jadi: saran gaya, dandanan, dan selebriti dengan tipe yang sama.</p>
+      </li>
+    </ol>
+  </section>
 
-  <!-- ════════════════════════════════════════════
-       APP WRAPPER — semua halaman di dalam sini
-  ═════════════════════════════════════════════ -->
-  <div id="app-wrapper">
+  <footer class="foot">
+    <p class="foot-credit">Terinspirasi <a href="https://github.com/PSY222/Colorinsight" target="_blank" rel="noopener">PSY222/Colorinsight</a> · Python Flask · OpenCV · NumPy · {{ ai_provider_label }}</p>
+    <p class="foot-note">Foto diproses di server dan tidak disimpan setelah lembar dicetak.</p>
+  </footer>
+</section>
 
-    <!-- ══════════════════════════════════
-         HALAMAN 1 — LANDING
-    ═══════════════════════════════════ -->
-    <div class="app-page page-active" id="page-landing">
+<!-- ═══════════════════════════════════════════════════════════════════
+     LEMBAR 02 — ANALISIS
+     ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="page-analisis">
+  <div class="work">
+    <header class="work-head">
+      <button class="link-back" data-page="landing">
+        <svg width="16" height="16" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-arrow"/></svg>
+        Beranda
+      </button>
+      <p class="frame-counter">Lembar 02 · Analisis</p>
+    </header>
 
-      <!-- Hero -->
-      <section class="hero" id="beranda" style="min-height:calc(100vh - 64px);padding-top:40px">
-        <div class="hero-bg">
-          <div class="hero-orb hero-orb-1"></div>
-          <div class="hero-orb hero-orb-2"></div>
-          <div class="hero-orb hero-orb-3"></div>
+    <div class="work-grid">
+      <div class="work-main">
+        <div class="modes" role="tablist" aria-label="Sumber foto">
+          <button class="mode is-active" id="tab-camera" role="tab" aria-selected="true">Kamera</button>
+          <button class="mode" id="tab-upload" role="tab" aria-selected="false">Unggah berkas</button>
         </div>
-        <div class="container">
-          <div class="hero-content">
-            <div class="hero-text">
-              <div class="hero-eyebrow"><span>✨</span> Analisis Personal Color Berbasis AI</div>
-              <h1 class="hero-title">Temukan<br><span class="gradient-text serif">Palet Warna Sempurnamu</span></h1>
-              <p class="hero-subtitle">
-                Gunakan kamera real-time dan biarkan AI kami mengungkap tipe personal color musim kamu.
-                Deteksi wajah dilakukan oleh <strong>Python OpenCV</strong> di server, analisis AI oleh <strong>Google Gemini</strong>.
-              </p>
-              <div style="margin-bottom:var(--space-md)">
-                <span class="python-badge">🐍 Powered by Python Flask + OpenCV</span>
-              </div>
-              <div class="hero-actions">
-                <button onclick="navigateTo('analisis')" class="btn btn-primary btn-lg"><span>📸</span> Mulai Analisis</button>
-                <a href="#cara-kerja-landing" class="btn btn-ghost btn-lg">Cara Kerja</a>
-              </div>
-              <div style="display:flex;gap:var(--space-xl);margin-top:var(--space-2xl);flex-wrap:wrap;">
-                <div><div style="font-size:1.6rem;font-weight:900;color:var(--brand-primary)">4</div><div style="font-size:.8rem;color:var(--text-muted)">Tipe Warna</div></div>
-                <div style="width:1px;background:var(--border-subtle)"></div>
-                <div><div style="font-size:1.6rem;font-weight:900;color:var(--brand-primary)">100%</div><div style="font-size:.8rem;color:var(--text-muted)">Python Backend</div></div>
-                <div style="width:1px;background:var(--border-subtle)"></div>
-                <div><div style="font-size:1.6rem;font-weight:900;color:var(--brand-primary)">Real-time</div><div style="font-size:.8rem;color:var(--text-muted)">Kamera Langsung</div></div>
-              </div>
-            </div>
-            <div class="hero-visual">
-              <div class="season-cards-grid">
-                <div class="season-card spring"><div class="season-card-inner">
-                  <span class="season-emoji">🌸</span><div class="season-name">Musim Semi</div><div class="season-desc">Hangat &amp; Cerah</div>
-                  <div class="season-palette">
-                    <div class="palette-dot" style="background:#F4A29A"></div><div class="palette-dot" style="background:#F7C17A"></div>
-                    <div class="palette-dot" style="background:#E8876A"></div><div class="palette-dot" style="background:#C8E8A0"></div>
-                  </div>
-                </div></div>
-                <div class="season-card summer"><div class="season-card-inner">
-                  <span class="season-emoji">🌊</span><div class="season-name">Musim Panas</div><div class="season-desc">Dingin &amp; Lembut</div>
-                  <div class="season-palette">
-                    <div class="palette-dot" style="background:#B0C8E8"></div><div class="palette-dot" style="background:#D4B0D8"></div>
-                    <div class="palette-dot" style="background:#E8B8CC"></div><div class="palette-dot" style="background:#C0D8D0"></div>
-                  </div>
-                </div></div>
-                <div class="season-card autumn"><div class="season-card-inner">
-                  <span class="season-emoji">🍂</span><div class="season-name">Musim Gugur</div><div class="season-desc">Hangat &amp; Dalam</div>
-                  <div class="season-palette">
-                    <div class="palette-dot" style="background:#C4855A"></div><div class="palette-dot" style="background:#8B6040"></div>
-                    <div class="palette-dot" style="background:#6A8040"></div><div class="palette-dot" style="background:#D4A060"></div>
-                  </div>
-                </div></div>
-                <div class="season-card winter"><div class="season-card-inner">
-                  <span class="season-emoji">❄️</span><div class="season-name">Musim Dingin</div><div class="season-desc">Dingin &amp; Bold</div>
-                  <div class="season-palette">
-                    <div class="palette-dot" style="background:#1A2A4A"></div><div class="palette-dot" style="background:#C02030"></div>
-                    <div class="palette-dot" style="background:#F5F5F5"></div><div class="palette-dot" style="background:#C8205A"></div>
-                  </div>
-                </div></div>
-              </div>
-              <div style="text-align:center;margin-top:var(--space-lg);font-size:.8rem;color:var(--text-muted)">Kamu tipe yang mana? ↑</div>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- Cara Kerja -->
-      <section class="steps-section" id="cara-kerja-landing">
-        <div class="container">
-          <div class="text-center animate-on-scroll">
-            <div class="section-label">Proses</div>
-            <h2 class="section-title">Cara Kerjanya</h2>
-            <p class="section-subtitle">Arsitektur full-stack: Python backend menangani semua logika berat</p>
+        <!-- Panel kamera: bingkai bidik, bukan kartu -->
+        <div class="panel" id="panel-camera">
+          <div class="viewfinder" id="viewfinder">
+            <video id="camera-video" playsinline autoplay muted hidden></video>
+            <canvas id="camera-overlay" aria-hidden="true"></canvas>
+            <div class="vf-empty" id="camera-placeholder">
+              <svg width="34" height="34" aria-hidden="true"><use href="#i-camera"/></svg>
+              <p><b>Kamera belum menyala</b><span>Izinkan akses kamera, lalu posisikan wajah di dalam bingkai.</span></p>
+              <button class="btn-ghost" id="btn-start">Nyalakan kamera</button>
+            </div>
+            <span class="vf-tick tl" aria-hidden="true"></span>
+            <span class="vf-tick tr" aria-hidden="true"></span>
+            <span class="vf-tick bl" aria-hidden="true"></span>
+            <span class="vf-tick br" aria-hidden="true"></span>
+            <span class="vf-live" id="vf-live" hidden>LANGSUNG</span>
           </div>
-          <div class="steps-grid">
-            <div class="step-card animate-on-scroll">
-              <div class="step-number">1</div>
-              <span class="step-icon-large">📸</span>
-              <div class="step-title">Kamera Browser</div>
-              <p class="step-desc">Browser menangkap frame dari kamera dan mengirimkannya ke server Python via API. Hanya JavaScript minimal yang digunakan di sini.</p>
-            </div>
-            <div class="step-card animate-on-scroll">
-              <div class="step-number">2</div>
-              <span class="step-icon-large">🐍</span>
-              <div class="step-title">Python + OpenCV</div>
-              <p class="step-desc">Server Flask menerima gambar, menjalankan deteksi wajah dengan OpenCV Haar Cascade, dan mengekstrak warna kulit menggunakan NumPy.</p>
-            </div>
-            <div class="step-card animate-on-scroll">
-              <div class="step-number">3</div>
-              <span class="step-icon-large">🎨</span>
-              <div class="step-title">AI &amp; Hasil</div>
-              <p class="step-desc">Klasifikasi warna dilakukan Python, lalu Gemini AI memberikan saran gaya personal dalam Bahasa Indonesia. Hasil dikirim kembali ke browser.</p>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- Fitur AI -->
-      <section class="ai-section" id="fitur-ai-landing">
-        <div class="container">
-          <div class="text-center animate-on-scroll">
-            <div class="section-label">Bertenaga Python</div>
-            <h2 class="section-title">Arsitektur Full-Stack</h2>
-            <p class="section-subtitle">Python menangani semua komputasi berat di server — browser hanya untuk tampilan</p>
-          </div>
-          <div class="ai-features-grid" style="margin-top:var(--space-2xl)">
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">🐍 Flask Backend</div>
-              <div class="ai-feature-icon">⚙️</div>
-              <div class="ai-feature-title">Python Flask Server</div>
-              <p class="ai-feature-desc">Semua logika berjalan di Python: routing API, pemrosesan gambar, analisis warna, dan integrasi AI — tidak ada logika berat di JavaScript.</p>
-            </div>
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">👁️ OpenCV</div>
-              <div class="ai-feature-icon">🔍</div>
-              <div class="ai-feature-title">Deteksi Wajah OpenCV</div>
-              <p class="ai-feature-desc">Haar Cascade Classifier OpenCV mendeteksi wajah di server. Menghasilkan gambar anotasi dengan bounding box yang akurat.</p>
-            </div>
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">🔢 NumPy</div>
-              <div class="ai-feature-icon">🧪</div>
-              <div class="ai-feature-title">Analisis Warna NumPy</div>
-              <p class="ai-feature-desc">Array piksel kulit diproses NumPy untuk ekstraksi warna kulit yang akurat. Konversi RGB → HSL menggunakan Python colorsys.</p>
-            </div>
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">✨ {{ ai_provider_label }} Python SDK</div>
-              <div class="ai-feature-icon">🤖</div>
-              <div class="ai-feature-title">google-generativeai</div>
-              <p class="ai-feature-desc">AI dipanggil via Python SDK resmi Google — lebih aman (API key tidak exposed ke browser) dan lebih powerful untuk multimodal.</p>
-            </div>
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">📷 Real-time</div>
-              <div class="ai-feature-icon">🎥</div>
-              <div class="ai-feature-title">Kamera Real-time</div>
-              <p class="ai-feature-desc">Browser menangkap frame kamera (JS minimal) dan POST ke Python server. Mode real-time memperbarui hasil setiap 3 detik secara otomatis.</p>
-            </div>
-            <div class="ai-feature-card animate-on-scroll">
-              <div class="ai-badge">🔒 Aman</div>
-              <div class="ai-feature-icon">🛡️</div>
-              <div class="ai-feature-title">API Key Aman di Server</div>
-              <p class="ai-feature-desc">Kredensial AI disimpan di <code>.env</code> server (bukan di kode) — tidak pernah terekspos ke browser atau pengguna.</p>
+          <div class="vf-bar">
+            <span class="vf-status" id="camera-status" role="status">Kamera belum aktif</span>
+            <div class="vf-controls">
+              <button class="shutter sm" id="btn-shutter" hidden aria-label="Ambil foto">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-shutter"/></svg>
+              </button>
+              <button class="tool" id="btn-flip" hidden title="Ganti kamera depan/belakang" aria-label="Ganti kamera">
+                <svg width="16" height="16" aria-hidden="true"><use href="#i-flip"/></svg>
+              </button>
+              <button class="tool" id="btn-realtime" hidden aria-pressed="false">langsung</button>
+              <button class="tool" id="btn-release" hidden title="Matikan kamera dan lepaskan perangkat" aria-label="Matikan kamera">
+                <svg width="14" height="14" aria-hidden="true"><use href="#i-stop"/></svg>
+              </button>
             </div>
           </div>
-        </div>
-      </section>
 
-      <!-- Footer -->
-      <footer class="footer">
-        <div class="container">
-          <div class="footer-brand">🎨 ColorInsight</div>
-          <div class="footer-tagline">Python Flask + OpenCV + Gemini AI — Temukan palet sempurnamu</div>
-          <ul class="footer-links">
-            <li><a href="#" onclick="navigateTo('analisis');return false;">Analisis</a></li>
-            <li><a href="#cara-kerja-landing">Cara Kerja</a></li>
-            <li><a href="#fitur-ai-landing">Fitur AI</a></li>
+          <figure class="print-preview" id="capture-wrap" hidden>
+            <img id="capture-preview" alt="Frame yang diambil">
+            <figcaption>Bingkai diambil — kamera dilepas supaya tidak menyala terus</figcaption>
+          </figure>
+        </div>
+
+        <!-- Panel unggah -->
+        <div class="panel" id="panel-upload" hidden>
+          <label class="drop" id="drop-upload" for="file-upload">
+            <input type="file" id="file-upload" accept="image/jpeg,image/png,image/webp,image/heic" hidden>
+            <svg width="30" height="30" aria-hidden="true"><use href="#i-upload"/></svg>
+            <b>Pilih atau jatuhkan foto</b>
+            <span>atau klik untuk memilih · JPG, PNG, WEBP · maks {{ max_upload_mb }} MB</span>
+          </label>
+          <p class="drop-error" id="upload-error" role="alert" hidden></p>
+          <figure class="print-preview" id="upload-preview-wrap" hidden>
+            <img id="upload-preview" alt="Pratinjau foto yang dipilih">
+            <figcaption id="upload-meta"></figcaption>
+          </figure>
+        </div>
+
+        <button class="shutter wide" id="btn-analyze" disabled>
+          <svg width="20" height="20" aria-hidden="true"><use href="#i-shutter"/></svg>
+          <span>Cetak hasil</span>
+        </button>
+        <p class="act-note" id="analyze-note">Ambil atau pilih satu foto dulu.</p>
+      </div>
+
+      <aside class="work-margin">
+        <div class="note-block" id="progress-block" hidden>
+          <p class="margin-kicker">Proses</p>
+          <ol class="stages" id="progress-list">
+            <li data-stage="send"><span>01</span> Bingkai dikirim ke Flask</li>
+            <li data-stage="decode"><span>02</span> Pillow membaca gambar</li>
+            <li data-stage="face"><span>03</span> OpenCV melacak wajah</li>
+            <li data-stage="skin"><span>04</span> NumPy menghitung HSL</li>
+            <li data-stage="rule"><span>05</span> Aturan memilih musim</li>
+          </ol>
+        </div>
+
+        <div class="note-block">
+          <p class="margin-kicker">Supaya angkanya benar</p>
+          <ul class="tips">
+            <li>Cahaya siang dari depan, bukan lampu kuning dari atas.</li>
+            <li>Wajah menghadap kamera, tidak menunduk.</li>
+            <li>Tanpa filter dan tanpa makeup tebal.</li>
+            <li>Lepas kacamata yang memantulkan cahaya.</li>
           </ul>
-          <div class="footer-copy">
-            Terinspirasi dari <a href="https://github.com/PSY222/Colorinsight" target="_blank" style="color:var(--brand-primary)">PSY222/Colorinsight</a>
-            · Backend: Python Flask · Deteksi Wajah: OpenCV · AI: Google Gemini
-          </div>
         </div>
-      </footer>
-    </div><!-- /page-landing -->
 
-
-    <!-- ══════════════════════════════════
-         HALAMAN 2 — ANALISIS
-    ═══════════════════════════════════ -->
-    <div class="app-page" id="page-analisis">
-      <section class="upload-section" style="min-height:calc(100vh - 64px);padding-top:var(--space-2xl)">
-        <div class="container">
-
-          <!-- Back button -->
-          <button class="page-back-btn" onclick="navigateTo('landing')">← Kembali ke Beranda</button>
-
-          <div class="text-center animate-on-scroll" style="margin-bottom:var(--space-2xl)">
-            <div class="section-label">Halaman 2 — Analisis</div>
-            <h2 class="section-title">Temukan Tipe Warnamu</h2>
-            <p class="section-subtitle">Kamera real-time → Python OpenCV → {{ ai_provider_label }} → Hasilmu</p>
-          </div>
-
-          <div class="upload-wrapper">
-            <!-- Kiri: Input -->
-            <div class="animate-on-scroll">
-              <!-- Mode Tab -->
-              <div class="input-mode-tabs">
-                <button class="mode-tab-btn active" id="tab-camera">📷 Kamera Real-time</button>
-                <button class="mode-tab-btn" id="tab-upload">🖼️ Unggah Foto</button>
-              </div>
-
-              <!-- Panel Kamera -->
-              <div id="panel-camera">
-                <div class="camera-wrap">
-                  <div class="camera-placeholder" id="camera-placeholder">
-                    <div style="font-size:3.5rem;margin-bottom:var(--space-md);opacity:.5">📷</div>
-                    <div style="font-size:.95rem;font-weight:600;margin-bottom:8px">Aktifkan Kamera</div>
-                    <div style="font-size:.8rem">Izinkan akses kamera browser untuk analisis real-time</div>
-                  </div>
-                  <video id="camera-video" class="hidden" playsinline autoplay muted></video>
-                  <canvas id="camera-overlay"></canvas>
-                </div>
-
-                <div class="camera-status-bar" id="camera-status">
-                  <span style="color:var(--text-muted)">📷 Kamera belum aktif</span>
-                </div>
-
-                <div class="camera-controls">
-                  <button class="btn-cam primary" id="btn-start">📷 Aktifkan Kamera</button>
-                  <button class="btn-cam hidden" id="btn-capture">🔴 Ambil Foto</button>
-                  <button class="btn-cam hidden" id="btn-switch">🔄 Ganti</button>
-                  <button class="btn-cam danger hidden" id="btn-stop">⏹ Matikan</button>
-                </div>
-
-                <div class="hidden" id="realtime-wrap" style="margin-top:var(--space-sm)">
-                  <button class="btn-cam" id="btn-realtime" style="width:100%;justify-content:center">⚡ Mode Real-time: OFF</button>
-                  <div style="font-size:.75rem;color:var(--text-muted);margin-top:4px;text-align:center">Analisis otomatis setiap 3 detik — semua proses di Python</div>
-                </div>
-
-                <div id="capture-box" style="display:none;position:relative">
-                  <span style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,.7);color:#6ec98e;padding:4px 10px;border-radius:999px;font-size:.75rem;font-weight:700">✅ Foto diambil</span>
-                  <img id="capture-preview" alt="Hasil tangkapan">
-                </div>
-              </div>
-
-              <!-- Panel Upload -->
-              <div id="panel-upload" class="hidden">
-                <div class="upload-dropzone" id="upload-dropzone">
-                  <input type="file" id="file-input" accept="image/*" style="display:none">
-                  <div class="upload-icon">📷</div>
-                  <div class="upload-title">Jatuhkan foto di sini</div>
-                  <div class="upload-hint">atau klik untuk memilih file</div>
-                  <div class="upload-formats">
-                    <span class="format-tag">JPG</span><span class="format-tag">PNG</span>
-                    <span class="format-tag">WEBP</span><span class="format-tag">HEIC</span>
-                  </div>
-                </div>
-                <div id="upload-placeholder" style="text-align:center;padding:var(--space-xl);color:var(--text-muted);border:1px solid var(--border-subtle);border-radius:var(--radius-lg);margin-top:var(--space-md)">
-                  <div style="font-size:2rem;opacity:.4">🖼️</div>
-                  <div style="font-size:.85rem;margin-top:8px">Preview foto akan muncul di sini</div>
-                </div>
-                <img id="upload-preview" style="display:none;width:100%;border-radius:var(--radius-lg);margin-top:var(--space-md)">
-              </div>
-
-              <!-- Tips -->
-              <div class="glass-card" style="margin-top:var(--space-lg);padding:var(--space-lg)">
-                <div style="font-size:.85rem;font-weight:700;margin-bottom:var(--space-sm);color:var(--text-secondary)">📝 Tips untuk hasil terbaik:</div>
-                <ul style="list-style:none;display:flex;flex-direction:column;gap:6px">
-                  <li style="font-size:.8rem;color:var(--text-muted);display:flex;gap:8px"><span>✅</span> Gunakan pencahayaan natural siang hari</li>
-                  <li style="font-size:.8rem;color:var(--text-muted);display:flex;gap:8px"><span>✅</span> Hadapkan wajah langsung ke kamera</li>
-                  <li style="font-size:.8rem;color:var(--text-muted);display:flex;gap:8px"><span>✅</span> Minimal makeup untuk akurasi terbaik</li>
-                  <li style="font-size:.8rem;color:var(--text-muted);display:flex;gap:8px"><span>🐍</span> Deteksi wajah OpenCV + analisis NumPy di server</li>
-                </ul>
-              </div>
-
-              <button class="btn btn-primary btn-lg" id="analyze-btn" disabled style="width:100%;margin-top:var(--space-lg);justify-content:center">
-                <span>✨</span> Analisis Warna Saya
-              </button>
-            </div>
-
-            <!-- Kanan: Preview & Progress -->
-            <div class="animate-on-scroll">
-              <div class="glass-card" style="padding:var(--space-xl);text-align:center;margin-bottom:var(--space-lg)">
-                <div style="font-size:3rem;margin-bottom:var(--space-md)">🪞</div>
-                <div style="font-size:1rem;font-weight:700;margin-bottom:var(--space-sm)">Posisikan Wajahmu</div>
-                <div style="font-size:.875rem;color:var(--text-secondary);line-height:1.6">
-                  Setelah analisis, Python OpenCV akan menandai wajahmu dan menghitung warna kulit secara akurat.
-                </div>
-                <div style="margin-top:var(--space-lg)">
-                  <img id="annotated-image" alt="Hasil deteksi OpenCV" style="border-radius:var(--radius-xl);border:2px solid rgba(201,125,110,.3)">
-                  <div id="annotated-label" style="display:none;font-size:.75rem;color:var(--brand-primary);margin-top:6px">📍 Wajah terdeteksi oleh Python OpenCV</div>
-                </div>
-              </div>
-
-              <!-- Progress -->
-              <div class="analysis-progress hidden" id="progress-section">
-                <div style="font-size:.9rem;font-weight:700;margin-bottom:var(--space-md);color:var(--text-secondary)">🔍 Python sedang memproses...</div>
-                <div class="progress-step inactive" id="step-load">
-                  <div class="step-icon">🐍</div><div class="step-label">Flask server menerima gambar</div>
-                </div>
-                <div class="progress-step inactive" id="step-face">
-                  <div class="step-icon">👤</div><div class="step-label">OpenCV mendeteksi wajah</div>
-                </div>
-                <div class="progress-step inactive" id="step-skin">
-                  <div class="step-icon">🎨</div><div class="step-label">NumPy mengekstrak warna kulit</div>
-                </div>
-                <div class="progress-step inactive" id="step-classify">
-                  <div class="step-icon">⚡</div><div class="step-label">Python mengklasifikasi personal color</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
+        <div class="note-block note-block--quiet">
+          <p class="margin-kicker">Batas ukuran</p>
+          <p class="margin-note">Berkas di atas {{ max_upload_mb }} MB ditolak di browser, sebelum satu byte pun terkirim.
+            Foto besar juga dikecilkan ke {{ max_image_size }} px supaya unggahan cepat.</p>
         </div>
-      </section>
-    </div><!-- /page-analisis -->
-
-
-    <!-- ══════════════════════════════════
-         HALAMAN 3 — HASIL ANALISIS
-    ═══════════════════════════════════ -->
-    <div class="app-page" id="page-hasil">
-      <section class="results-section" style="padding-top:var(--space-2xl);padding-bottom:var(--space-3xl)">
-        <div class="container">
-
-          <!-- Back button -->
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-xl)">
-            <button class="page-back-btn" onclick="navigateTo('analisis')" style="margin-bottom:0">← Analisis Ulang</button>
-            <div style="font-size:.8rem;color:var(--text-muted)">Halaman 3 — Hasil Analisis</div>
-          </div>
-
-          <!-- Loading Skeleton (shown during analysis) -->
-          <div id="result-skeleton">
-            <div class="skeleton-hero-card">
-              <div class="skeleton-rows">
-                <div class="skeleton skeleton-circle" style="width:72px;height:72px;margin-bottom:8px"></div>
-                <div class="skeleton skeleton-text h-xl w-1-2"></div>
-                <div class="skeleton skeleton-text w-1-3" style="height:1.2em"></div>
-                <div class="skeleton skeleton-text w-3-4" style="height:.9em"></div>
-                <div class="skeleton skeleton-text w-1-2" style="height:.9em"></div>
-                <div class="skeleton-swatch-row">
-                  <div class="skeleton skeleton-box" style="width:80px;height:32px"></div>
-                  <div class="skeleton skeleton-box" style="width:80px;height:32px"></div>
-                  <div class="skeleton skeleton-box" style="width:80px;height:32px"></div>
-                </div>
-              </div>
-            </div>
-            <div class="skeleton-bar-section">
-              <div class="skeleton skeleton-text w-1-3" style="margin-bottom:var(--space-md)"></div>
-              <div class="skeleton-grid-2">
-                <div>
-                  <div class="skeleton skeleton-text w-3-4" style="height:.8em;margin-bottom:8px"></div>
-                  <div class="skeleton" style="height:6px;border-radius:3px"></div>
-                </div>
-                <div>
-                  <div class="skeleton skeleton-text w-3-4" style="height:.8em;margin-bottom:8px"></div>
-                  <div class="skeleton" style="height:6px;border-radius:3px"></div>
-                </div>
-                <div>
-                  <div class="skeleton skeleton-text w-3-4" style="height:.8em;margin-bottom:8px"></div>
-                  <div class="skeleton" style="height:6px;border-radius:3px"></div>
-                </div>
-                <div>
-                  <div class="skeleton skeleton-text w-3-4" style="height:.8em;margin-bottom:8px"></div>
-                  <div class="skeleton" style="height:6px;border-radius:3px"></div>
-                </div>
-              </div>
-            </div>
-            <div style="display:flex;gap:var(--space-md);flex-wrap:wrap">
-              <div class="skeleton skeleton-box" style="width:80px;height:80px"></div>
-              <div style="flex:1;display:flex;flex-direction:column;gap:8px">
-                <div class="skeleton skeleton-text w-1-2"></div>
-                <div class="skeleton skeleton-text w-3-4"></div>
-                <div class="skeleton skeleton-text w-1-3"></div>
-              </div>
-            </div>
-          </div><!-- /result-skeleton -->
-
-          <!-- Result Hero -->
-          <div id="result-hero" class="result-hero glass-card text-center animate-on-scroll">
-            <span id="result-emoji" class="result-season-emoji">🌸</span>
-            <h2 id="result-name" class="result-season-name">Tipe Musim Semi</h2>
-            <div id="result-korean" style="font-size:1.2rem;color:var(--text-secondary);margin-bottom:var(--space-md)">봄 웜톤</div>
-            <div id="result-badge" class="badge badge-spring" style="margin:0 auto var(--space-md)">Hangat &amp; Cerah</div>
-            <p id="result-description" class="result-season-subtitle"></p>
-            <div id="result-keywords" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:var(--space-lg)"></div>
-
-            <!-- Tombol Export PDF -->
-            <div style="margin-top:var(--space-xl);display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-              <button class="btn btn-primary" id="export-pdf-btn" onclick="exportPDF()" style="gap:8px;padding:12px 28px">
-                <span>📄</span> Unduh Laporan PDF
-              </button>
-              <div id="export-pdf-status" style="display:none;align-items:center;gap:8px;font-size:.85rem;color:var(--text-muted)">
-                <div class="spinner" style="width:16px;height:16px;border-width:2px"></div>
-                <span>Membuat PDF...</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Skin Analysis -->
-          <div class="skin-analysis-box animate-on-scroll">
-            <div class="skin-swatch-large" id="skin-swatch"></div>
-            <div class="skin-info">
-              <div class="skin-label">Warna Kulit (Python NumPy)</div>
-              <div class="skin-value" id="skin-hex">#F4B896</div>
-              <div class="skin-subvalue" id="skin-hsl">H:20° S:75% L:75%</div>
-              <div style="margin-top:6px;font-size:.75rem;color:var(--text-muted)" id="skin-label-face">✅ Wajah terdeteksi</div>
-            </div>
-            <div style="flex:1"></div>
-            <div style="text-align:right">
-              <div class="skin-label">Tipe Personal Color</div>
-              <div style="font-size:1.2rem;font-weight:800;margin-top:4px" id="result-type-mini">Musim Semi 🌸</div>
-            </div>
-          </div>
-
-          <!-- Score Bars -->
-          <div style="margin-bottom:var(--space-2xl)" class="animate-on-scroll">
-            <div style="font-size:1rem;font-weight:700;margin-bottom:var(--space-lg)">📊 Kompatibilitas Musim</div>
-            <div class="confidence-grid">
-              {% for key, label, emoji in [('spring','Musim Semi','🌸'),('summer','Musim Panas','🌊'),('autumn','Musim Gugur','🍂'),('winter','Musim Dingin','❄️')] %}
-              <div class="confidence-item">
-                <div class="confidence-header">
-                  <div class="confidence-label"><span>{{ emoji }}</span> {{ label }}</div>
-                  <div class="confidence-value" id="pct-{{ key }}">0%</div>
-                </div>
-                <div class="confidence-bar"><div class="confidence-fill fill-{{ key }}" id="fill-{{ key }}" style="width:0%"></div></div>
-              </div>
-              {% endfor %}
-            </div>
-          </div>
-
-          <!-- Tabs Hasil -->
-          <div data-tab-group="results">
-            <div class="tabs">
-              <button class="tab-btn active" data-tab="palette">🎨 Palet Warna</button>
-              <button class="tab-btn" data-tab="makeup">💄 Makeup</button>
-              <button class="tab-btn" data-tab="fashion">👗 Fashion</button>
-              <button class="tab-btn" data-tab="celebrities">⭐ Selebriti</button>
-              <button class="tab-btn" data-tab="ai-advisor">🤖 Advisor AI</button>
-            </div>
-
-            <div class="tab-panel active" data-tab-panel="palette">
-              <div class="palette-grid-section animate-on-scroll">
-                <div style="font-size:.85rem;font-weight:700;color:var(--text-secondary);margin-bottom:var(--space-md)">✅ Warna Terbaik Untukmu (klik untuk salin)</div>
-                <div class="palette-row" id="best-palette"></div>
-              </div>
-              <div class="palette-grid-section animate-on-scroll" style="margin-top:var(--space-xl)">
-                <div style="font-size:.85rem;font-weight:700;color:var(--text-secondary);margin-bottom:var(--space-md)">❌ Warna yang Sebaiknya Dihindari</div>
-                <div class="palette-row" id="avoid-palette"></div>
-              </div>
-            </div>
-
-            <div class="tab-panel" data-tab-panel="makeup">
-              <div id="makeup-content"></div>
-              <div style="margin-top:var(--space-xl)">
-                {% if ai_enabled %}
-                <button class="btn btn-primary" id="ai-makeup-btn" style="width:100%;justify-content:center"><span>🤖</span> Rekomendasi Makeup dari {{ ai_provider_label }}</button>
-                {% else %}
-                <div class="glass-card" style="padding:var(--space-lg);text-align:center;color:var(--text-muted)">
-                  🔴 Fitur AI nonaktif. Isi kredensial di <code>.env</code> (lihat <code>.env.example</code>) untuk mengaktifkan.
-                </div>
-                {% endif %}
-                <div id="makeup-ai-output" class="hidden" style="margin-top:var(--space-lg)"></div>
-              </div>
-            </div>
-
-            <div class="tab-panel" data-tab-panel="fashion">
-              <div id="fashion-content"></div>
-            </div>
-
-            <div class="tab-panel" data-tab-panel="celebrities">
-              <div class="celebrity-section">
-                <div style="margin-bottom:var(--space-lg)">
-                  <div style="font-size:1rem;font-weight:700">⭐ Selebriti dengan Tipe Warna yang Sama</div>
-                  <div style="font-size:.875rem;color:var(--text-muted);margin-top:4px">Para selebriti ini berbagi profil personal color yang sama denganmu</div>
-                </div>
-                <div class="celebrity-grid" id="celebrity-grid"></div>
-              </div>
-            </div>
-
-            <div class="tab-panel" data-tab-panel="ai-advisor">
-              <div class="glass-card" style="margin-bottom:var(--space-xl)">
-                <div class="ai-badge">✨ {{ ai_provider_label }} + Python SDK</div>
-                <h3 style="font-size:1.2rem;font-weight:700;margin-bottom:var(--space-sm)">Advisor Personal Color AI</h3>
-                <p style="font-size:.9rem;color:var(--text-secondary);margin-bottom:var(--space-lg)">
-                  {{ ai_provider_label }} menganalisis fotomu dan memberikan saran gaya mendalam dalam Bahasa Indonesia — diproses oleh Python di server.
-                </p>
-                {% if ai_enabled %}
-                <button class="btn btn-primary" id="ai-analyze-btn" style="width:100%;justify-content:center"><span>🤖</span> Analisis dengan AI</button>
-                {% else %}
-                <div style="padding:var(--space-lg);text-align:center;color:var(--text-muted)">
-                  🔴 Konfigurasi AI di <code>.env</code> untuk fitur ini.
-                </div>
-                {% endif %}
-                <div id="ai-advisor-output" style="margin-top:var(--space-lg)"></div>
-              </div>
-
-              <div class="outfit-checker">
-                <div class="ai-badge">🔥 Penilai Outfit</div>
-                <h3 style="font-size:1.1rem;font-weight:700;margin-bottom:var(--space-sm)">Nilai Outfitmu</h3>
-                <p style="font-size:.875rem;color:var(--text-secondary);margin-bottom:var(--space-lg)">Unggah foto outfitmu — Python + {{ ai_provider_label }} akan menilai kesesuaiannya.</p>
-                <div class="outfit-upload-area" id="outfit-dropzone">
-                  <input type="file" id="outfit-input" accept="image/*" style="display:none">
-                  <div style="font-size:2rem;margin-bottom:var(--space-sm)">👗</div>
-                  <p style="font-size:.9rem;color:var(--text-muted)">Jatuhkan foto outfit di sini atau klik</p>
-                  <img id="outfit-preview" style="display:none;max-height:200px;border-radius:var(--radius-md);margin-top:var(--space-md)" alt="Preview outfit">
-                </div>
-                {% if ai_enabled %}
-                <button class="btn btn-primary" id="score-outfit-btn" style="width:100%;justify-content:center;margin-top:var(--space-lg)"><span>⭐</span> Nilai Outfitku</button>
-                {% endif %}
-                <div id="outfit-score-output" style="margin-top:var(--space-lg)"></div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </section>
-    </div><!-- /page-hasil -->
-
-  </div><!-- /app-wrapper -->
-
-  <!-- ── Chat FAB ── -->
-  <button class="chat-fab" id="chat-fab" title="Chat ColorAI">💬</button>
-  <div class="chat-panel" id="chat-panel">
-    <div class="chat-header">
-      <div class="chat-header-info">
-        <div class="chat-avatar">🎨</div>
-        <div><div class="chat-name">ColorAI</div>
-          <div class="chat-status"><div class="status-dot"></div>Advisor Personal Color</div>
-        </div>
-      </div>
-      <button class="chat-close" id="chat-close">✕</button>
-    </div>
-    <div class="chat-messages" id="chat-messages">
-      <div class="chat-message ai">
-        <div class="msg-bubble">
-          Halo! Saya ColorAI 🎨<br><br>
-          Saya adalah asisten personal color berbasis Python + {{ ai_provider_label }}. Analisis warnamu dulu, lalu tanya apa saja!<br><br>
-          {% if not ai_enabled %}
-          <em style="color:var(--text-muted);font-size:.8rem">⚠️ Fitur AI belum aktif. Isi kredensial di .env.</em>
-          {% else %}
-          <em style="color:var(--text-muted);font-size:.8rem">Semua jawaban dalam Bahasa Indonesia 🇮🇩</em>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-    <div class="chat-input-area">
-      <input type="text" class="chat-input" id="chat-input" placeholder="Tanya tentang warnamu...">
-      <button class="chat-send" id="chat-send">➤</button>
+      </aside>
     </div>
   </div>
+</section>
+<!-- ═══════════════════════════════════════════════════════════════════
+     LEMBAR 03 — HASIL
+     ═══════════════════════════════════════════════════════════════════ -->
+<section class="page" id="page-hasil">
+  <div class="work">
+    <header class="work-head">
+      <button class="link-back" data-page="analisis">
+        <svg width="16" height="16" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-arrow"/></svg>
+        Analisis ulang
+      </button>
+      <p class="frame-counter">Lembar 03 · Hasil</p>
+    </header>
 
-  <!-- Scripts -->
-  <script>
-    // ── SPA Page Router ────────────────────────────────────────────────────
-    const PAGES = ['landing', 'analisis', 'hasil'];
-    let currentPage = 'landing';
+    <div class="developing" id="result-skeleton">
+      <div class="dev-frame" aria-hidden="true"></div>
+      <div class="dev-body">
+        <p class="dev-title">Mencetak lembar…</p>
+        <p class="dev-note">Server menghitung warna kulit, lalu memutuskan musimnya. Biasanya di bawah satu detik.</p>
+        <div class="dev-lines" aria-hidden="true"><span></span><span></span><span></span></div>
+      </div>
+    </div>
 
-    function navigateTo(pageId) {
-      if (!PAGES.includes(pageId)) return;
-      if (pageId === 'hasil' && !window._hasResult) return; // jangan navigasi jika belum ada hasil
+    <div class="result" id="result-content" hidden>
 
-      const fromEl = document.getElementById('page-' + currentPage);
-      const toEl   = document.getElementById('page-' + pageId);
+      <div class="print-row">
+        <figure class="print" id="print">
+          <img id="print-photo" alt="Foto dengan kotak wajah hasil deteksi OpenCV" hidden>
+          <div class="print-empty" id="print-empty">
+            <p>Belum ada foto yang dicetak.</p>
+          </div>
+          <figcaption>
+            <span id="print-face-note">Deteksi wajah OpenCV</span>
+            <span class="print-corner" id="print-box-note"></span>
+          </figcaption>
+        </figure>
 
-      // Exit current
-      fromEl.classList.remove('page-active');
-      fromEl.classList.add('page-exit');
-      setTimeout(() => fromEl.classList.remove('page-exit'), 500);
+        <div class="print-margin">
+          <div class="swatch-line">
+            <span class="swatch" id="skin-swatch" aria-hidden="true"></span>
+            <div>
+              <b class="hex" id="skin-hex">#000000</b>
+              <span class="hsl" id="skin-hsl">H:0° S:0% L:0%</span>
+            </div>
+          </div>
 
-      // Enter new
-      toEl.classList.add('page-active');
+          <dl class="metrics metrics--tight">
+            <div><dt>piksel contoh</dt><dd id="m-pixels">-</dd></div>
+            <div><dt>bidang wajah</dt><dd id="m-face">-</dd></div>
+            <div><dt>aturan undertone</dt><dd id="m-warm">-</dd></div>
+            <div><dt>aturan kedalaman</dt><dd id="m-depth">-</dd></div>
+          </dl>
 
-      // Scroll to top of new page
-      toEl.scrollTop = 0;
+          <div class="stamp stamp--result">
+            <span class="stamp-label">hasil cetak</span>
+            <span class="stamp-season" id="result-season">—</span>
+            <span class="stamp-sub" id="result-type">—</span>
+            <span class="stamp-korean" id="result-korean">—</span>
+          </div>
 
-      currentPage = pageId;
-      _updateDots();
+          <p class="verdict-desc" id="result-desc"></p>
+          <ul class="keywords" id="result-keywords"></ul>
 
-      // Navbar scroll class reset
-      document.getElementById('navbar').classList.remove('scrolled');
-    }
+          <div class="result-act">
+            <button class="btn-line" id="btn-pdf">
+              <svg width="16" height="16" aria-hidden="true"><use href="#i-download"/></svg>
+              Unduh lembar PDF
+            </button>
+            <span class="act-note" id="pdf-status" role="status"></span>
+          </div>
+        </div>
+      </div>
 
-    function _updateDots() {
-      const dots = document.querySelectorAll('.page-dot');
-      PAGES.forEach((p, i) => {
-        dots[i]?.classList.toggle('active', p === currentPage);
-      });
-    }
+      <section class="scoreboard" aria-label="Sebaran skor empat musim">
+        <h2 class="sheet-title">Sebaran empat musim</h2>
+        <ul class="score-rows">
+          {% for key, label, coord in [('spring','Musim Semi','hangat · terang'),('summer','Musim Panas','dingin · terang'),('autumn','Musim Gugur','hangat · gelap'),('winter','Musim Dingin','dingin · gelap')] %}
+          <li class="score-row" data-score="{{ key }}">
+            <span class="score-name">{{ label }}</span>
+            <span class="score-coord">{{ coord }}</span>
+            <span class="score-marks" id="marks-{{ key }}" aria-hidden="true"></span>
+            <span class="score-pct" id="pct-{{ key }}">0%</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="score-note">Setiap tanda mewakili 3,1%. Musim dengan tanda terbanyak adalah keputusan aturan ambang, bukan probabilitas model.</p>
+      </section>
 
-    // Tandai bahwa hasil sudah tersedia → aktifkan navigasi ke halaman hasil
-    window._hasResult = false;
-    function unlockResultPage() {
-      window._hasResult = true;
-      const navHasil = document.getElementById('nav-hasil');
-      const dotHasil = document.getElementById('dot-hasil');
-      if (navHasil) { navHasil.style.opacity = ''; navHasil.style.pointerEvents = ''; }
-      if (dotHasil) { dotHasil.style.opacity = ''; dotHasil.style.cursor = ''; }
-    }
-  </script>
+      <nav class="sheets" role="tablist" aria-label="Lembar hasil">
+        <button class="sheet-tab is-active" data-sheet="palet" role="tab" aria-selected="true">Palet</button>
+        <button class="sheet-tab" data-sheet="dandanan" role="tab" aria-selected="false">Dandanan</button>
+        <button class="sheet-tab" data-sheet="busana" role="tab" aria-selected="false">Busana</button>
+        <button class="sheet-tab" data-sheet="selebriti" role="tab" aria-selected="false">Selebriti</button>
+        <button class="sheet-tab" data-sheet="advisor" role="tab" aria-selected="false">Penasihat</button>
+      </nav>
 
-  <!-- Scripts: ui.js dahulu agar fungsi global tersedia, lalu camera.js -->
-  <script src="{{ url_for('static', filename='js/ui.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+      <div class="sheet-panels">
+        <div class="sheet-panel is-active" data-sheet-panel="palet">
+          <div class="palet-group">
+            <h3 class="palet-title">Warna yang bekerja untukmu <span>klik untuk menyalin kode</span></h3>
+            <div class="palet-grid" id="best-palette"></div>
+          </div>
+          <div class="palet-group">
+            <h3 class="palet-title">Warna yang mencuri perhatian dari wajahmu</h3>
+            <div class="palet-grid palet-grid--avoid" id="avoid-palette"></div>
+          </div>
+        </div>
+
+        <div class="sheet-panel" data-sheet-panel="dandanan">
+          <div id="makeup-content"></div>
+          <div class="ai-block">
+            {% if ai_enabled %}
+            <button class="btn-line" id="btn-makeup">Minta saran dandanan dari {{ ai_provider_label }}</button>
+            {% else %}
+            <p class="margin-note">Fitur AI nonaktif. Isi kredensial di <code>.env</code> (lihat <code>.env.example</code>).</p>
+            {% endif %}
+            <div class="ai-out" id="makeup-ai-out"></div>
+          </div>
+        </div>
+
+        <div class="sheet-panel" data-sheet-panel="busana">
+          <div id="fashion-content"></div>
+        </div>
+
+        <div class="sheet-panel" data-sheet-panel="selebriti">
+          <div class="celeb-head">
+            <h3 class="palet-title">Selebriti dengan tipe warna yang sama</h3>
+            <p class="margin-note">Foto diambil dari Wikipedia/Wikimedia saat diminta, lalu disimpan di cache server.</p>
+          </div>
+          <p class="celeb-status" id="celebrity-status" role="status"></p>
+          <div class="celeb-grid" id="celebrity-grid"></div>
+        </div>
+
+        <div class="sheet-panel" data-sheet-panel="advisor">
+          <div class="ai-block">
+            <h3 class="palet-title">Bacaan gaya dari fotomu</h3>
+            <p class="margin-note">Dijalankan otomatis setelah analisis selesai — hasilnya sudah siap saat lembar ini dibuka.</p>
+            <div class="ai-out" id="advisor-out"></div>
+            {% if ai_enabled %}
+            <button class="btn-line" id="btn-advisor">Jalankan ulang bacaan gaya</button>
+            {% endif %}
+          </div>
+
+          <div class="ai-block">
+            <h3 class="palet-title">Nilai outfit</h3>
+            <label class="drop drop--sm" id="outfit-drop" for="outfit-input">
+              <input type="file" id="outfit-input" accept="image/jpeg,image/png,image/webp" hidden>
+              <b>Pilih foto outfit</b>
+              <span>dinilai terhadap palet musimmu</span>
+            </label>
+            <figure class="print-preview" id="outfit-preview-wrap" hidden>
+              <img id="outfit-preview" alt="Pratinjau outfit">
+            </figure>
+            {% if ai_enabled %}
+            <button class="btn-line" id="btn-outfit" disabled>Nilai outfit</button>
+            {% endif %}
+            <div class="ai-out" id="outfit-out"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- CHUNK-4 -->
+</main>
+<!-- ColorAI: catatan tukang cetak, bukan kartu mengambang bergaya SaaS -->
+<button class="chat-fab" id="chat-fab" aria-label="Buka percakapan ColorAI" aria-expanded="false">
+  <svg width="20" height="20" aria-hidden="true"><use href="#i-chat"/></svg>
+</button>
+
+<aside class="chat-panel" id="chat-panel" hidden aria-label="Percakapan ColorAI">
+  <header class="chat-head">
+    <div>
+      <b>ColorAI</b>
+      <span class="chat-sub">{{ 'asisten · ' + ai_provider_label if ai_enabled else 'asisten nonaktif' }}</span>
+    </div>
+    <button class="chat-close" id="chat-close" aria-label="Tutup">
+      <svg width="16" height="16" aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </header>
+  <div class="chat-log" id="chat-messages">
+    <div class="chat-row ai">
+      <p>Halo. Saya ColorAI — saya membaca musim warnamu setelah analisis, lalu menjawab pertanyaan soal palet,
+        dandanan, atau busana. Angka kulit tetap datang dari OpenCV, bukan dari saya.</p>
+      {% if not ai_enabled %}
+      <p class="chat-warn">Penyedia AI belum dikonfigurasi di server, jadi saya belum bisa menjawab.</p>
+      {% endif %}
+    </div>
+  </div>
+  <form class="chat-form" id="chat-form">
+    <input id="chat-input" type="text" placeholder="Tanya soal warna, dandanan, busana…" autocomplete="off" maxlength="800">
+    <button type="submit" id="chat-send">Kirim</button>
+  </form>
+</aside>
+
+<script>
+  window.AI_ENABLED = {{ ai_enabled | tojson }};
+  window.AI_PROVIDER_LABEL = {{ ai_provider_label | tojson }};
+  window.REALTIME_INTERVAL_MS = {{ realtime_interval_ms | int }};
+  window.MAX_UPLOAD_MB = {{ max_upload_mb | int }};
+  window.MAX_IMAGE_SIZE = {{ max_image_size | int }};
+</script>
+<script src="{{ url_for('static', filename='js/core.js') }}"></script>
+<script src="{{ url_for('static', filename='js/camera.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ui.js') }}"></script>
 </body>
 </html>
