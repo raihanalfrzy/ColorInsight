@@ -26,33 +26,39 @@ class TestHomepage:
         assert "page-analisis" in body
         assert "page-hasil" in body
 
-    def test_homepage_contains_navbar(self, client):
-        """Navbar dan tombol theme toggle harus ada."""
-        resp = client.get("/")
-        body = resp.data.decode("utf-8")
-        assert "navbar" in body
-        assert "theme-toggle" in body
-        assert "nav-hamburger" in body
+    def test_homepage_contains_rail_and_controls(self, client):
+        """Rel atas, tombol menu ponsel, dan tombol tema harus ada."""
+        body = client.get("/").data.decode("utf-8")
+        assert 'class="rail"' in body
+        assert 'id="nav-toggle"' in body
+        assert 'id="theme-toggle"' in body
+        assert 'id="nav-hasil"' in body
 
-    def test_homepage_contains_skeleton(self, client):
-        """Skeleton loader harus ada di halaman hasil."""
-        resp = client.get("/")
-        body = resp.data.decode("utf-8")
-        assert "result-skeleton" in body
-        assert "skeleton-hero-card" in body
+    def test_homepage_contains_developing_state(self, client):
+        """Keadaan 'sedang mencetak' harus ada di lembar hasil."""
+        body = client.get("/").data.decode("utf-8")
+        assert 'id="result-skeleton"' in body
+        assert 'id="result-content"' in body
+        assert "Mencetak lembar" in body
 
     def test_homepage_contains_mobile_nav(self, client):
-        """Mobile navigation overlay harus ada."""
-        resp = client.get("/")
-        body = resp.data.decode("utf-8")
-        assert "mobile-nav" in body
-        assert "mobile-nav-overlay" in body
+        """Menu ponsel harus ada dan menunjuk lembar yang sama."""
+        body = client.get("/").data.decode("utf-8")
+        assert 'id="mobile-nav"' in body
+        assert 'data-page="landing"' in body
+        assert 'data-page="analisis"' in body
+        assert 'data-page="hasil"' in body
 
     def test_homepage_ai_status_shown(self, client):
-        """Status AI (aktif/nonaktif) harus ditampilkan di navbar."""
-        resp = client.get("/")
-        body = resp.data.decode("utf-8")
-        assert "AI Aktif" in body or "AI Nonaktif" in body
+        """Status AI harus ditampilkan di rel atas."""
+        body = client.get("/").data.decode("utf-8")
+        assert "AI siap" in body or "AI nonaktif" in body
+
+    def test_homepage_exposes_upload_limit(self, client):
+        """Batas unggah dikirim ke JS supaya berkas ditolak sebelum diunggah."""
+        body = client.get("/").data.decode("utf-8")
+        assert "MAX_UPLOAD_MB" in body
+        assert "MAX_IMAGE_SIZE" in body
 
 
 # ════════════════════════════════════════════════════════════
@@ -118,30 +124,33 @@ class TestApiAnalyze:
         data = json.loads(resp.data)
         assert "error" in data
 
-    def test_analyze_with_tiny_image(self, client, dummy_1px_b64):
+    def test_analyze_with_tiny_image_is_rejected(self, client, dummy_1px_b64):
         """
-        POST /api/analyze dengan gambar 1x1 piksel.
-        Tidak ada wajah yang terdeteksi, tapi analisis tetap berjalan
-        menggunakan area tengah sebagai fallback.
+        POST /api/analyze dengan gambar 1x1 piksel: tidak ada wajah, jadi 422.
         """
         resp = client.post(
             "/api/analyze",
             content_type="application/json",
             data=json.dumps({"image": dummy_1px_b64})
         )
-        # Harus mengembalikan 200 (analisis berhasil, wajah tidak terdeteksi = fallback)
-        # atau error jika gambar terlalu kecil untuk diproses
-        assert resp.status_code in (200, 500)
-        data = json.loads(resp.data)
-        if resp.status_code == 200:
-            assert data.get("success") is True
-            assert "season" in data
-            assert "skin_color" in data
-            assert "classification" in data
+        assert resp.status_code == 422
+        assert json.loads(resp.data).get("code") == "no_face"
 
-    def test_analyze_with_skin_colored_image(self, client, dummy_face_b64):
+    def test_analyze_without_detected_face_is_rejected(self, client, dummy_face_b64):
+        """Tanpa wajah, analisis harus ditolak — bukan menebak dari area tengah."""
+        resp = client.post(
+            "/api/analyze",
+            content_type="application/json",
+            data=json.dumps({"image": dummy_face_b64})
+        )
+        assert resp.status_code == 422
+        data = json.loads(resp.data)
+        assert data.get("code") == "no_face"
+        assert "tidak terdeteksi" in data.get("error", "")
+
+    def test_analyze_with_skin_colored_image(self, client, dummy_face_b64, fake_face):
         """
-        POST /api/analyze dengan gambar berwarna kulit.
+        POST /api/analyze dengan wajah terdeteksi (deteksi dipalsukan).
         Harus berhasil dengan season output yang valid.
         """
         resp = client.post(
@@ -149,7 +158,7 @@ class TestApiAnalyze:
             content_type="application/json",
             data=json.dumps({"image": dummy_face_b64})
         )
-        assert resp.status_code in (200, 500)
+        assert resp.status_code == 200
         data = json.loads(resp.data)
         if resp.status_code == 200 and data.get("success"):
             season = data.get("season", {})

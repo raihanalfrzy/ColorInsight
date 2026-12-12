@@ -106,6 +106,45 @@ def dummy_face_b64():
         return "data:image/jpeg;base64," + b64
 
 
+@pytest.fixture
+def fake_face(monkeypatch):
+    """
+    Paksa deteksi wajah berhasil.
+
+    Haar Cascade tidak bisa menemukan wajah di gambar sintetis, jadi test jalur
+    sukses memakai hasil deteksi palsu yang bentuknya sama dengan aslinya
+    (skin_region berupa array BGR, annotated_b64 berupa JPEG base64).
+    """
+    import base64
+
+    import numpy as np
+
+    patch_target = flask_app_module
+    skin_region = np.full((80, 80, 3), (140, 170, 200), dtype=np.uint8)
+    _, buffer = cv2_imencode(skin_region)
+    b64 = base64.b64encode(buffer).decode()
+
+    result = {
+        "detected": True,
+        "face_box": {"x": 40, "y": 30, "w": 80, "h": 80},
+        "skin_region": skin_region,
+        "annotated_b64": b64,
+        "face_crop_b64": b64,
+    }
+    monkeypatch.setattr(
+        patch_target, "detect_face_and_extract_skin", lambda _image: dict(result)
+    )
+    return result
+
+
+def cv2_imencode(image):
+    import cv2
+
+    ok, buffer = cv2.imencode(".jpg", image)
+    assert ok
+    return ok, buffer
+
+
 @pytest.fixture(scope="session", autouse=True)
 def hermetik_env():
     """

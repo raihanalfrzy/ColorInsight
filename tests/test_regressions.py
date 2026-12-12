@@ -137,7 +137,7 @@ class TestFrontendConfig:
 
 # ── Export PDF ─────────────────────────────────────────────────────────────
 class TestExportPdfAfterAnalyze:
-    def test_pdf_download_after_analysis(self, client, dummy_face_b64):
+    def test_pdf_download_after_analysis(self, client, dummy_face_b64, fake_face):
         analyze = client.post(
             "/api/analyze",
             content_type="application/json",
