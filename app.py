@@ -18,7 +18,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 import config
-from modules import celebrity_photos, guardrails, llm, pdf_generator, ratelimit
+from modules import celebrity_photos, guardrails, lighting, llm, pdf_generator, ratelimit
 from modules.color_classifier import COLOR_DATA, classify_personal_color, extract_skin_color
 from modules.face_analysis import (
     decode_base64_image,
@@ -220,6 +220,40 @@ def index():
 
 
 # ────────────────────────────────────────────────────────────────────────────
+# API: Kalibrasi Cahaya (kertas putih)
+# POST   /api/light  { "image": "<base64 foto kertas putih>" }
+# GET    /api/light  → kalibrasi yang sedang aktif, kalau ada
+# DELETE /api/light  → kembali ke kamera apa adanya
+#
+# Lampu ruangan menggeser hue kulit; kertas putih memberi acuan yang benar-benar
+# putih sehingga koreksinya bisa dipertanggungjawabkan (lihat modules/lighting.py).
+# ────────────────────────────────────────────────────────────────────────────
+@app.route("/api/light", methods=["GET", "POST", "DELETE"])
+def light_calibration():
+    if request.method == "DELETE":
+        session.pop("light", None)
+        return jsonify({"ok": True, "calibrated": False})
+
+    if request.method == "GET":
+        cal = session.get("light")
+        return jsonify({"ok": True, "calibrated": bool(cal), **(cal or {})})
+
+    try:
+        data = request.get_json(force=True, silent=True) or {}
+        bgr_image = decode_base64_image(data.get("image"))
+        info = lighting.gains_from_reference(bgr_image)
+    except ValueError as e:
+        # Termasuk "kertas putih tidak terlihat" — kesalahan pengguna, bukan 500.
+        return jsonify({"error": str(e)}), 400
+
+    # Disimpan di session (cookie bertanda tangan): kalibrasi ikut pengguna, bukan
+    # state global, jadi dua orang di satu server tidak saling menimpa.
+    session["light"] = {"gain": info["gain"], "cct": info["cct"]}
+    logger.info("Kalibrasi cahaya: gain=%s cct=%s", info["gain"], info["cct"])
+    return jsonify({"ok": True, "calibrated": True, **info})
+
+
+# ────────────────────────────────────────────────────────────────────────────
 # API: Analisis Gambar (Endpoint Utama)
 # POST /api/analyze
 # Body: { "image": "<base64>" }
@@ -236,6 +270,17 @@ def analyze():
 
         # 1. Decode base64 → numpy BGR array (dibatasi MAX_IMAGE_SIZE)
         bgr_image = decode_base64_image(image_b64)
+
+        # 1b. Cahaya: kondisi diukur pada frame asli, koreksi dari kalibrasi
+        # kertas putih (kalau ada) diterapkan sebelum wajah dideteksi dan kulit
+        # diambil — supaya angka dan gambar bukti memakai frame yang sama.
+        light_info = lighting.assess(bgr_image)
+        calib = session.get("light")
+        light_info["calibrated"] = bool(calib)
+        if calib:
+            bgr_image = lighting.apply_gains(bgr_image, calib["gain"])
+            light_info["gain"] = calib["gain"]
+            light_info["cct"] = calib.get("cct")
 
         # 2. Deteksi wajah dengan OpenCV + ekstrak region kulit.
         # Tanpa wajah tidak ada yang bisa diukur: menebak warna kulit dari
@@ -283,6 +328,7 @@ def analyze():
             "annotated_image": f"data:image/jpeg;base64,{face_result['annotated_b64']}",
             "face_crop_b64": face_result.get("face_crop_b64"),  # circular crop untuk PDF
             "skin_color": skin_color,
+            "lighting": light_info,
             "classification": classification,
             "season": {
                 "key": winner,

@@ -43,6 +43,7 @@ PATH_SCOPES = (
     ("/api/ai/celebrities", "ai_text"),
     ("/api/ai/chat", "ai_chat"),
     ("/api/celebrity/photo", "celebrity"),
+    ("/api/light", "analyze"),
     ("/api/analyze", "analyze"),
 )
 
