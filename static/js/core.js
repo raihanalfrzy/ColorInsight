@@ -77,6 +77,26 @@
     return { ok: true, size: file.size, limit: MAX_UPLOAD_BYTES };
   }
 
+  /**
+   * Jenis gambar dari ISI berkas, bukan dari nama atau file.type.
+   *
+   * Keduanya datang dari klien: berkas apa pun yang diganti namanya jadi .jpg
+   * tetap lolos validasi, lalu ditolak server setelah unggahan penuh. Enam
+   * belas byte pertama sudah cukup untuk memastikan ini benar-benar gambar.
+   */
+  async function sniffImage(file) {
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    const tag = function (from, to) {
+      return String.fromCharCode.apply(null, Array.prototype.slice.call(head, from, to));
+    };
+    if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "image/jpeg";
+    if (head[0] === 0x89 && tag(1, 4) === "PNG") return "image/png";
+    if (tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP") return "image/webp";
+    // HEIC/HEIF: kotak 'ftyp' di byte 4, mereknya di byte 8.
+    if (tag(4, 8) === "ftyp" && /^(heic|heix|hevc|hevx|mif1|msf1)$/.test(tag(8, 12))) return "image/heic";
+    return "";
+  }
+
   // ── Berkas → base64 (dikecilkan di browser) ──────────────────────────────
   function readAsDataUrl(file) {
     return new Promise(function (resolve, reject) {
@@ -110,11 +130,23 @@
     const verdict = validateFile(file);
     if (!verdict.ok) throw new Error(verdict.reason);
 
+    const kind = await sniffImage(file);
+    if (!kind) {
+      throw new Error("Isi berkas bukan foto JPG/PNG/WEBP — mengganti nama berkas tidak cukup.");
+    }
+
     const dataUrl = await readAsDataUrl(file);
     const img = await loadImage(dataUrl);
     if (!img) {
-      // Tidak bisa didekode di browser: kirim versi asli (sudah lolos batas ukuran).
-      return { base64: dataUrl.split(",")[1], width: null, height: null, shrunk: false };
+      // Safari bisa men-dekode HEIC, Chrome tidak. Kalau browser di sini tidak,
+      // jangan kirim byte HEIC apa adanya: Pillow di server tidak punya HEIF,
+      // jadi unggahan penuh pasti berakhir dengan "format tidak dikenali".
+      if (kind === "image/heic") {
+        throw new Error(
+          "Foto HEIC/HEIF tidak bisa dibaca browser ini. Di iPhone: Pengaturan → Kamera → Format → Paling Kompatibel, atau kirim ulang sebagai JPG."
+        );
+      }
+      throw new Error("Berkas rusak atau tidak bisa dibaca. Coba foto lain.");
     }
 
     const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
