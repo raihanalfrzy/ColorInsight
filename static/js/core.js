@@ -220,6 +220,26 @@
     return postJson("/api/ai/celebrities", {});
   }
 
+  // ── Kalibrasi cahaya (foto kertas putih) ────────────────────────────────
+  /**
+   * Kirim satu foto kertas putih; server menghitung gain per kanal dari kertas
+   * itu. Koreksi ini yang membuat hue kulit tidak bergeser karena lampu ruangan.
+   */
+  async function calibrateLight(file) {
+    const shot = await fileToBase64(file);
+    return postJson("/api/light", { image: "data:image/jpeg;base64," + shot.base64 });
+  }
+
+  async function lightState() {
+    const res = await fetch("/api/light");
+    return res.json().catch(function () { return { calibrated: false }; });
+  }
+
+  async function clearLight() {
+    const res = await fetch("/api/light", { method: "DELETE" });
+    return res.json().catch(function () { return { calibrated: false }; });
+  }
+
   async function aiChat(message, history) {
     const res = await fetch("/api/ai/chat", {
       method: "POST",
@@ -238,7 +258,9 @@
     return { reply: data.reply || "Maaf, saya belum bisa menjawab sekarang." };
   }
 
-  global.CI = {
+  // Gabung, bukan ganti: i18n.js memasang CI.t dan CI.i18n lebih dulu,
+  // dan modul lain memanggilnya. Assignment biasa akan menghapus keduanya.
+  global.CI = Object.assign(global.CI || {}, {
     MAX_UPLOAD_MB: MAX_UPLOAD_MB,
     MAX_UPLOAD_BYTES: MAX_UPLOAD_BYTES,
     MAX_SIDE: MAX_SIDE,
@@ -250,8 +272,11 @@
     aiMakeup: aiMakeup,
     aiCelebrities: aiCelebrities,
     aiChat: aiChat,
+    calibrateLight: calibrateLight,
+    lightState: lightState,
+    clearLight: clearLight,
     formatBytes: formatBytes,
     escapeHtml: escapeHtml,
     formatAiText: formatAiText,
-  };
+  });
 })(window);

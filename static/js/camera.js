@@ -76,11 +76,11 @@
   async function start() {
     if (cam.active) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setStatus("Browser ini tidak memberi akses kamera. Pakai tab Unggah berkas.", "err");
+      setStatus(CI.t("cam.noapi"), "err");
       switchPanel("upload");
       return;
     }
-    setStatus("Meminta izin kamera…");
+    setStatus(CI.t("cam.asking"));
     try {
       cam.stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: cam.facing, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -97,14 +97,14 @@
         if (node) node.hidden = false;
       });
 
-      setStatus("Kamera aktif — posisikan wajah di dalam bingkai", "ok");
+      setStatus(CI.t("cam.on"), "ok");
       drawGuide();
     } catch (error) {
       const message = error && error.name === "NotAllowedError"
-        ? "Izin kamera ditolak. Izinkan di pengaturan situs, atau unggah berkas."
+        ? CI.t("cam.denied")
         : error && error.name === "NotFoundError"
-          ? "Kamera tidak ditemukan di perangkat ini. Pakai tab Unggah berkas."
-          : "Kamera gagal dinyalakan: " + (error && error.message ? error.message : "tidak diketahui");
+          ? CI.t("cam.notfound")
+          : CI.t("cam.fail", { msg: (error && error.message) || "-" });
       setStatus(message, "err");
       stop();
     }
@@ -138,7 +138,7 @@
     });
     if (el.realtime) el.realtime.setAttribute("aria-pressed", "false");
     if (el.live) el.live.hidden = true;
-    setStatus("Kamera dilepas");
+    setStatus(CI.t("cam.released"));
   }
 
   async function flip() {
@@ -200,7 +200,7 @@
   function capture() {
     const base64 = grabFrame();
     if (!base64) {
-      setStatus("Kamera belum siap. Tunggu sebentar lalu coba lagi.", "err");
+      setStatus(CI.t("cam.notready"), "err");
       return;
     }
     cam.captured = base64;
@@ -225,10 +225,10 @@
     cam.realtime = true;
     if (el.realtime) {
       el.realtime.setAttribute("aria-pressed", "true");
-      el.realtime.textContent = "langsung aktif";
+      el.realtime.textContent = CI.t("cam.realtime.on");
     }
     if (el.live) el.live.hidden = false;
-    setStatus("Mode langsung: mengirim bingkai tiap " + Math.round(REALTIME_MS / 1000) + " detik", "ok");
+    setStatus(CI.t("cam.live.on", { sec: Math.round(REALTIME_MS / 1000) }), "ok");
     cam.realtimeTimer = window.setInterval(runRealtime, REALTIME_MS);
   }
 
@@ -240,7 +240,7 @@
     }
     if (el.realtime) {
       el.realtime.setAttribute("aria-pressed", "false");
-      el.realtime.textContent = "langsung";
+      el.realtime.textContent = CI.t("camera.realtime");
     }
     if (el.live) el.live.hidden = true;
   }
@@ -254,9 +254,9 @@
     try {
       const data = await CI.analyze(base64);
       cam.captured = base64;
-      setStatus("Mode langsung: " + (data.season ? data.season.name_id : "terbaca"), "ok");
+      setStatus(CI.t("cam.live.result", { name: data.season ? data.season.name_id : "-" }), "ok");
     } catch (error) {
-      setStatus("Mode langsung berhenti: " + error.message, "err");
+      setStatus(CI.t("cam.live.stop", { msg: error.message }), "err");
       stopRealtime();
     } finally {
       cam.busy = false;
@@ -296,13 +296,15 @@
       if (el.uploadImg) el.uploadImg.src = result.preview || "data:image/jpeg;base64," + result.base64;
       if (el.uploadWrap) el.uploadWrap.hidden = false;
       if (el.uploadMeta) {
-        const dims = result.width ? result.width + "×" + result.height + " px" : "ukuran asli";
-        const size = result.bytes ? CI.formatBytes(result.bytes) : CI.formatBytes(file.size);
-        el.uploadMeta.textContent = "Berkas " + CI.formatBytes(file.size) + " → " + size +
-          " · " + dims + (result.shrunk ? " (dikecilkan di browser)" : "");
+        const bytes = result.bytes ? CI.formatBytes(result.bytes) : CI.formatBytes(file.size);
+        el.uploadMeta.textContent = CI.t("upload.meta", {
+          size: bytes,
+          w: result.width || "-",
+          h: result.height || "-",
+        }) + (result.shrunk ? CI.t("upload.shrunk") : "");
       }
       if (options && options.onReady) options.onReady(result);
-      enableAnalyze("Foto siap dicetak. Pastikan wajah terlihat jelas.");
+      enableAnalyze(CI.t("note.ready"));
     } catch (error) {
       showUploadError(error.message);
     } finally {
@@ -389,13 +391,13 @@
   async function analyze() {
     if (cam.analyzing) return;
     if (!cam.captured) {
-      App.toast("Ambil atau pilih satu foto dulu.", "error");
+      App.toast(CI.t("analyze.note"), "error");
       return;
     }
 
     cam.analyzing = true;
     setBusy(el.analyze, true, "Mencetak…");
-    setNote("Memproses di server…", false);
+    setNote(CI.t("note.processing"), false);
     if (el.progress) el.progress.hidden = false;
 
     const ticker = startStageTicker();
@@ -410,7 +412,7 @@
       window.clearTimeout(skeletonTimer);
       finishStages();
       App.showResult(data);
-      setNote("Selesai. Lembar hasil sudah tercetak.", false);
+      setNote(CI.t("note.done"), false);
     } catch (error) {
       window.clearTimeout(skeletonTimer);
       if (App.state.page === "hasil") App.go("analisis");
@@ -479,7 +481,7 @@
     if (el.release) el.release.addEventListener("click", function () {
       stop();
       if (el.captureWrap) el.captureWrap.hidden = true;
-      setNote("Kamera dilepas. Nyalakan lagi atau unggah berkas.");
+      setNote(CI.t("note.released"));
     });
     if (el.realtime) el.realtime.addEventListener("click", function () {
       cam.realtime ? stopRealtime() : startRealtime();

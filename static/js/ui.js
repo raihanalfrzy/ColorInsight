@@ -221,12 +221,12 @@
 
     const faceNote = document.getElementById("print-face-note");
     if (faceNote) {
-      faceNote.textContent = "Wajah terdeteksi OpenCV";
+      faceNote.textContent = CI.t("result.face");
     }
     const boxNote = document.getElementById("print-box-note");
     if (boxNote) {
       const box = data.face_box;
-      boxNote.textContent = box ? "kotak " + box.w + "×" + box.h + " px" : "";
+      boxNote.textContent = box ? CI.t("result.box", { w: box.w, h: box.h }) : "";
     }
 
     const swatch = document.getElementById("skin-swatch");
@@ -241,7 +241,7 @@
     const pixels = document.getElementById("m-pixels");
     if (pixels) {
       if (skin.fallback) {
-        pixels.textContent = "seluruh area";
+        pixels.textContent = CI.t("result.pixelsAll");
       } else {
         pixels.textContent = skin.pixels == null ? "-" : Number(skin.pixels).toLocaleString("id-ID");
       }
@@ -258,6 +258,9 @@
         ? "-"
         : (rule.warm ? "hangat" : "dingin") + " · H " + num(rule.hue) + "°";
     }
+    const lightEl = document.getElementById("m-light");
+    if (lightEl) lightEl.textContent = lightText(data.lighting);
+
     const depth = document.getElementById("m-depth");
     if (depth) {
       depth.textContent = rule.light == null
@@ -323,6 +326,74 @@
     if (window.Cam && window.Cam.stop) window.Cam.stop();
   }
 
+  // ── Kalibrasi cahaya ────────────────────────────────────────────────────
+  let lightState = { calibrated: false, gain: null, cct: null };
+
+  function lightText(info) {
+    const L = info || {};
+    let text = L.calibrated
+      ? CI.t("light.calibrated") + (L.cct ? " · " + Number(L.cct).toLocaleString(CI.i18n.current() === "id" ? "id-ID" : "en-GB") + " K" : "")
+      : CI.t("light.none");
+    // Kondisi cahaya adalah peringatan, bukan alasan menyembunyikan hasil.
+    if (L.warning === "gelap") text += " · " + CI.t("light.dark");
+    else if (L.warning === "terang") text += " · " + CI.t("light.bright");
+    return text;
+  }
+
+  function renderLightStatus() {
+    const status = document.getElementById("light-status");
+    const reset = document.getElementById("btn-light-reset");
+    if (!status) return;
+    if (reset) reset.hidden = !lightState.calibrated;
+    if (!lightState.calibrated) {
+      status.textContent = CI.t("light.note");
+      return;
+    }
+    const g = lightState.gain || {};
+    const gains = [g.r, g.g, g.b].map(function (v) { return num(v); }).join(" / ");
+    status.textContent = CI.t("status.light.on", {
+      cct: lightState.cct ? Number(lightState.cct).toLocaleString("id-ID") : "-",
+      gains: gains,
+    });
+  }
+
+  function initLight() {
+    const input = document.getElementById("file-light");
+    const reset = document.getElementById("btn-light-reset");
+    if (!input) return;
+
+    input.addEventListener("change", async function () {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const status = document.getElementById("light-status");
+      if (status) status.textContent = CI.t("status.light.measuring");
+      try {
+        const info = await CI.calibrateLight(file);
+        lightState = { calibrated: true, gain: info.gain, cct: info.cct };
+        renderLightStatus();
+        toast(CI.t("status.light.ok"), "ok", 2600);
+      } catch (e) {
+        if (status) status.textContent = e.message || CI.t("status.light.failed");
+      } finally {
+        input.value = "";
+      }
+    });
+
+    if (reset) {
+      reset.addEventListener("click", async function () {
+        await CI.clearLight();
+        lightState = { calibrated: false };
+        renderLightStatus();
+        toast(CI.t("status.light.cleared"), "ok", 2000);
+      });
+    }
+
+    CI.lightState().then(function (info) {
+      lightState = { calibrated: !!(info && info.calibrated), gain: info && info.gain, cct: info && info.cct };
+      renderLightStatus();
+    }).catch(function () { renderLightStatus(); });
+  }
+
   function showSkeleton() {
     const skeleton = document.getElementById("result-skeleton");
     const content = document.getElementById("result-content");
@@ -359,7 +430,7 @@
       const data = await CI.aiStyle();
       setAiText(out, data.result);
       const note = document.getElementById("advisor-note");
-      if (note) note.textContent = "Dijalankan otomatis setelah analisis (" + (data.model || "model") + ").";
+      if (note) note.textContent = CI.t("status.ai.auto", { model: data.model || "model" });
     } catch (error) {
       setAiError(out, error.message + " Tekan “Jalankan ulang bacaan gaya” untuk mencoba lagi.");
       state.aiRuns.advisor = false;
@@ -442,30 +513,30 @@
     const cached = state.data && state.data.season && state.data.season.celebrities;
     if (cached && cached.length) {
       grid.innerHTML = cached.map(celebCard).join("");
-      if (status) status.textContent = "Foto dimuat dari Wikipedia/Wikimedia saat kartu terlihat.";
+      if (status) status.textContent = CI.t("status.celeb.cached");
       return;
     }
     if (!window.AI_ENABLED) {
       grid.innerHTML = "";
-      if (status) status.textContent = "Penyedia AI belum dikonfigurasi, jadi daftar selebriti tidak bisa dibuat.";
+      if (status) status.textContent = CI.t("status.celeb.empty");
       return;
     }
     if (auto && state.aiRuns.celebs) return;
     state.aiRuns.celebs = true;
 
     grid.innerHTML = celebSkeleton(4);
-    if (status) status.textContent = "Menyusun daftar selebriti dengan tipe warna yang sama…";
+    if (status) status.textContent = CI.t("status.celeb.loading");
     try {
       const data = await CI.aiCelebrities();
       const list = (data.celebrities || []).filter(function (item) { return item && item.name; });
       if (!list.length) {
         grid.innerHTML = "";
-        if (status) status.textContent = "Model tidak mengembalikan daftar yang valid. Jalankan analisis ulang untuk mencoba lagi.";
+        if (status) status.textContent = CI.t("status.celeb.invalid");
         state.aiRuns.celebs = false;
         return;
       }
       grid.innerHTML = list.map(celebCard).join("");
-      if (status) status.textContent = "Foto: Wikipedia/Wikimedia (lisensi bebas), disimpan di cache server.";
+      if (status) status.textContent = CI.t("status.celeb.done");
     } catch (error) {
       grid.innerHTML = "";
       if (status) status.textContent = error.message;
@@ -496,7 +567,7 @@
     const btn = document.getElementById("btn-pdf");
     const status = document.getElementById("pdf-status");
     if (btn) btn.disabled = true;
-    if (status) status.textContent = "Menyiapkan PDF…";
+    if (status) status.textContent = CI.t("status.pdf.working");
     try {
       const res = await fetch("/api/export/pdf");
       if (!res.ok) {
@@ -515,7 +586,7 @@
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      if (status) status.textContent = "PDF terunduh.";
+      if (status) status.textContent = CI.t("status.pdf.done");
       toast("PDF terunduh: " + filename, "ok");
     } catch (error) {
       if (status) status.textContent = "";
@@ -600,10 +671,12 @@
 
   // ── Inisialisasi ────────────────────────────────────────────────────────
   document.addEventListener("DOMContentLoaded", function () {
+    if (CI.i18n) CI.i18n.init();
     initTheme();
     initNav();
     initSheets();
     initChat();
+    initLight();
 
     const pdf = document.getElementById("btn-pdf");
     if (pdf) pdf.addEventListener("click", exportPdf);
@@ -624,12 +697,17 @@
       const name = button.getAttribute("data-name") || "";
       if (!navigator.clipboard) return;
       navigator.clipboard.writeText(hex).then(function () {
-        toast(name + " disalin (" + hex.toUpperCase() + ")", "ok", 2600);
+        toast(CI.t("status.copy", { name: name, hex: hex.toUpperCase() }), "ok", 2600);
       }).catch(function () {});
     });
   });
 
   window.App = {
+    // Teks yang disusun JS (status, metrik) harus digambar ulang saat bahasa berganti.
+    onLangChange: function () {
+      renderLightStatus();
+      if (state.data) renderResult(state.data);
+    },
     go: go,
     toast: toast,
     showResult: showResult,

@@ -50,23 +50,27 @@
     <a class="brand" href="#" data-page="landing">
       <span class="brand-mark" aria-hidden="true"></span>
       <span class="brand-name">ColorInsight</span>
-      <span class="brand-sub">ruang cuci</span>
+      <span class="brand-sub" data-i18n="brand.sub">ruang cuci</span>
     </a>
 
-    <nav class="rail-nav" aria-label="Halaman">
-      <a href="#" data-page="landing" class="rail-link is-current"><b>01</b> Beranda</a>
-      <a href="#" data-page="analisis" class="rail-link"><b>02</b> Analisis</a>
-      <a href="#" data-page="hasil" class="rail-link is-locked" id="nav-hasil" aria-disabled="true"><b>03</b> Hasil</a>
+    <nav class="rail-nav" aria-label="Halaman" data-i18n="nav.pages" data-i18n-attr="aria-label">
+      <a href="#" data-page="landing" class="rail-link is-current"><b>01</b> <span data-i18n="nav.home">Beranda</span></a>
+      <a href="#" data-page="analisis" class="rail-link"><b>02</b> <span data-i18n="nav.analysis">Analisis</span></a>
+      <a href="#" data-page="hasil" class="rail-link is-locked" id="nav-hasil" aria-disabled="true"><b>03</b> <span data-i18n="nav.result">Hasil</span></a>
     </nav>
 
     <div class="rail-tools">
       <span class="ai-flag {{ 'is-on' if ai_enabled else 'is-off' }}" title="{{ ai_provider_label }}{{ ' aktif' if ai_enabled else ' belum dikonfigurasi' }}">
-        <span class="ai-dot" aria-hidden="true"></span>{{ 'AI siap' if ai_enabled else 'AI nonaktif' }}
+        <span class="ai-dot" aria-hidden="true"></span><span data-i18n="{{ 'ai.ready' if ai_enabled else 'ai.off' }}">{{ 'AI siap' if ai_enabled else 'AI nonaktif' }}</span>
       </span>
       <button class="rail-theme" id="theme-toggle" aria-label="Ganti tema terang atau gelap" aria-pressed="false" title="Tema terang / gelap">
         <svg class="icon-sun" width="18" height="18" aria-hidden="true"><use href="#i-sun"/></svg>
         <svg class="icon-moon" width="18" height="18" aria-hidden="true"><use href="#i-moon"/></svg>
       </button>
+      <div class="rail-lang" id="lang-toggle" role="group" aria-label="Ganti bahasa">
+        <button type="button" data-lang="id" aria-pressed="true">ID</button>
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
+      </div>
       <button class="rail-menu" id="nav-toggle" aria-label="Menu" aria-expanded="false">
         <svg width="22" height="22" aria-hidden="true"><use href="#i-menu"/></svg>
       </button>
@@ -74,10 +78,10 @@
   </div>
 </header>
 
-<nav class="mobile-nav" id="mobile-nav" aria-label="Menu">
-  <a href="#" data-page="landing"><b>01</b> Beranda</a>
-  <a href="#" data-page="analisis"><b>02</b> Analisis</a>
-  <a href="#" data-page="hasil" class="is-locked" id="mobile-nav-hasil"><b>03</b> Hasil</a>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Menu" data-i18n="nav.menu" data-i18n-attr="aria-label">
+  <a href="#" data-page="landing"><b>01</b> <span data-i18n="nav.home">Beranda</span></a>
+  <a href="#" data-page="analisis"><b>02</b> <span data-i18n="nav.analysis">Analisis</span></a>
+  <a href="#" data-page="hasil" class="is-locked" id="mobile-nav-hasil"><b>03</b> <span data-i18n="nav.result">Hasil</span></a>
 </nav>
 
 <main id="app">
@@ -89,8 +93,8 @@
 
   <div class="room">
     <div class="opening">
-      <h1 class="display">Satu foto masuk. Angkanya keluar. <em>Musimnya tercetak.</em></h1>
-      <p class="opening-lede">
+      <h1 class="display" data-i18n="landing.headline" data-i18n-html>Satu foto masuk. Angkanya keluar. <em>Musimnya tercetak.</em></h1>
+      <p class="opening-lede" data-i18n="landing.lede">
         Kamera mengambil satu frame. Server Python menandai wajah dengan OpenCV, menghitung
         H, S, dan L dari piksel kulit, lalu memutuskan satu dari empat musim. Tidak ada angka
         yang dikarang model bahasa — model baru menulis saran setelah angkanya jadi.
@@ -99,15 +103,15 @@
       <div class="opening-act">
         <button class="shutter" id="btn-start-landing">
           <svg width="20" height="20" aria-hidden="true"><use href="#i-shutter"/></svg>
-          <span>Mulai cetak</span>
+          <span data-i18n="landing.start">Mulai cetak</span>
         </button>
         <label class="drop-inline" id="drop-landing" for="file-landing">
           <svg width="16" height="16" aria-hidden="true"><use href="#i-upload"/></svg>
-          <span>atau pilih berkas foto</span>
+          <span data-i18n="landing.or">atau pilih berkas foto</span>
           <input type="file" id="file-landing" accept="image/jpeg,image/png,image/webp,image/heic" hidden>
         </label>
       </div>
-      <p class="opening-note">JPG · PNG · WEBP · maks {{ max_upload_mb }} MB — diperiksa di browser sebelum diunggah</p>
+      <p class="opening-note" data-i18n="landing.formats" data-i18n-vars="mb={{ max_upload_mb }}">JPG · PNG · WEBP · maks {{ max_upload_mb }} MB — diperiksa di browser sebelum diunggah</p>
     </div>
 
     <!-- Lembar kontak: empat musim sebagai cetakan uji, bukan kartu fitur -->
@@ -171,31 +175,31 @@
 
   <!-- Alur: nomor urut membawa informasi, bukan hiasan -->
   <section class="pipeline" aria-label="Alur pemrosesan">
-    <h2 class="pipeline-title">Alur satu foto, ujung ke ujung</h2>
+    <h2 class="pipeline-title" data-i18n="pipeline.title">Alur satu foto, ujung ke ujung</h2>
     <ol class="pipeline-list">
       <li>
         <span class="pipeline-no">01</span>
-        <b>Kamera browser</b>
+        <b data-i18n="pipeline.1.title">Kamera browser</b>
         <p>Frame diambil di klien, diperkecil ke 1024 px, lalu dikirim ke <code>/api/analyze</code>.</p>
       </li>
       <li>
         <span class="pipeline-no">02</span>
-        <b>OpenCV · Haar Cascade</b>
+        <b data-i18n="pipeline.2.title">OpenCV · Haar Cascade</b>
         <p>Wajah dilacak di server, kotaknya digambar ke foto, area kulit di dalamnya dipotong.</p>
       </li>
       <li>
         <span class="pipeline-no">03</span>
-        <b>NumPy · rata-rata piksel</b>
+        <b data-i18n="pipeline.3.title">NumPy · rata-rata piksel</b>
         <p>Piksel kulit dirata-ratakan dalam BGR lalu dikonversi ke HSL — bukan tebakan warna dominan.</p>
       </li>
       <li>
         <span class="pipeline-no">04</span>
-        <b>Aturan ambang</b>
+        <b data-i18n="pipeline.4.title">Aturan ambang</b>
         <p>H 10–45° menentukan hangat, L 58% menentukan terang, sisa skor dibagi ke empat musim.</p>
       </li>
       <li>
         <span class="pipeline-no">05</span>
-        <b>Model bahasa</b>
+        <b data-i18n="pipeline.5.title">Model bahasa</b>
         <p>Baru setelah angka jadi: saran gaya, dandanan, dan selebriti dengan tipe yang sama.</p>
       </li>
     </ol>
@@ -217,14 +221,14 @@
         <svg width="16" height="16" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-arrow"/></svg>
         Beranda
       </button>
-      <p class="frame-counter">Lembar 02 · Analisis</p>
+      <p class="frame-counter" data-i18n="analysis.crumb">Lembar 02 · Analisis</p>
     </header>
 
     <div class="work-grid">
       <div class="work-main">
         <div class="modes" role="tablist" aria-label="Sumber foto">
-          <button class="mode is-active" id="tab-camera" role="tab" aria-selected="true">Kamera</button>
-          <button class="mode" id="tab-upload" role="tab" aria-selected="false">Unggah berkas</button>
+          <button class="mode is-active" id="tab-camera" role="tab" aria-selected="true" data-i18n="analysis.camera">Kamera</button>
+          <button class="mode" id="tab-upload" role="tab" aria-selected="false" data-i18n="analysis.upload">Unggah berkas</button>
         </div>
 
         <!-- Panel kamera: bingkai bidik, bukan kartu -->
@@ -234,27 +238,27 @@
             <canvas id="camera-overlay" aria-hidden="true"></canvas>
             <div class="vf-empty" id="camera-placeholder">
               <svg width="34" height="34" aria-hidden="true"><use href="#i-camera"/></svg>
-              <p><b>Kamera belum menyala</b><span>Izinkan akses kamera, lalu posisikan wajah di dalam bingkai.</span></p>
-              <button class="btn-ghost" id="btn-start">Nyalakan kamera</button>
+              <p><b data-i18n="camera.off.title">Kamera belum menyala</b><span data-i18n="camera.off.body">Izinkan akses kamera, lalu posisikan wajah di dalam bingkai.</span></p>
+              <button class="btn-ghost" id="btn-start" data-i18n="camera.start">Nyalakan kamera</button>
             </div>
             <span class="vf-tick tl" aria-hidden="true"></span>
             <span class="vf-tick tr" aria-hidden="true"></span>
             <span class="vf-tick bl" aria-hidden="true"></span>
             <span class="vf-tick br" aria-hidden="true"></span>
-            <span class="vf-live" id="vf-live" hidden>LANGSUNG</span>
+            <span class="vf-live" id="vf-live" hidden data-i18n="camera.live">LANGSUNG</span>
           </div>
 
           <div class="vf-bar">
-            <span class="vf-status" id="camera-status" role="status">Kamera belum aktif</span>
+            <span class="vf-status" id="camera-status" role="status" data-i18n="camera.idle">Kamera belum aktif</span>
             <div class="vf-controls">
               <button class="shutter sm" id="btn-shutter" hidden aria-label="Ambil foto">
                 <svg width="16" height="16" aria-hidden="true"><use href="#i-shutter"/></svg>
               </button>
-              <button class="tool" id="btn-flip" hidden title="Ganti kamera depan/belakang" aria-label="Ganti kamera">
+              <button class="tool" id="btn-flip" hidden title="Ganti kamera depan/belakang" aria-label="Ganti kamera" data-i18n="camera.flip" data-i18n-attr="aria-label">
                 <svg width="16" height="16" aria-hidden="true"><use href="#i-flip"/></svg>
               </button>
-              <button class="tool" id="btn-realtime" hidden aria-pressed="false">langsung</button>
-              <button class="tool" id="btn-release" hidden title="Matikan kamera dan lepaskan perangkat" aria-label="Matikan kamera">
+              <button class="tool" id="btn-realtime" hidden aria-pressed="false" data-i18n="camera.realtime">langsung</button>
+              <button class="tool" id="btn-release" hidden title="Matikan kamera dan lepaskan perangkat" aria-label="Matikan kamera" data-i18n="camera.release" data-i18n-attr="aria-label">
                 <svg width="14" height="14" aria-hidden="true"><use href="#i-stop"/></svg>
               </button>
             </div>
@@ -262,7 +266,7 @@
 
           <figure class="print-preview" id="capture-wrap" hidden>
             <img id="capture-preview" alt="Frame yang diambil">
-            <figcaption>Bingkai diambil — kamera dilepas supaya tidak menyala terus</figcaption>
+            <figcaption data-i18n="camera.captured">Bingkai diambil — kamera dilepas supaya tidak menyala terus</figcaption>
           </figure>
         </div>
 
@@ -271,8 +275,8 @@
           <label class="drop" id="drop-upload" for="file-upload">
             <input type="file" id="file-upload" accept="image/jpeg,image/png,image/webp,image/heic" hidden>
             <svg width="30" height="30" aria-hidden="true"><use href="#i-upload"/></svg>
-            <b>Pilih atau jatuhkan foto</b>
-            <span>atau klik untuk memilih · JPG, PNG, WEBP · maks {{ max_upload_mb }} MB</span>
+            <b data-i18n="upload.pick">Pilih atau jatuhkan foto</b>
+            <span data-i18n="upload.hint">atau klik untuk memilih · JPG, PNG, WEBP · maks {{ max_upload_mb }} MB</span>
           </label>
           <p class="drop-error" id="upload-error" role="alert" hidden></p>
           <figure class="print-preview" id="upload-preview-wrap" hidden>
@@ -283,36 +287,50 @@
 
         <button class="shutter wide" id="btn-analyze" disabled>
           <svg width="20" height="20" aria-hidden="true"><use href="#i-shutter"/></svg>
-          <span>Cetak hasil</span>
+          <span data-i18n="analyze.btn">Cetak hasil</span>
         </button>
-        <p class="act-note" id="analyze-note">Ambil atau pilih satu foto dulu.</p>
+        <p class="act-note" id="analyze-note" data-i18n="analyze.note">Ambil atau pilih satu foto dulu.</p>
       </div>
 
       <aside class="work-margin">
         <div class="note-block" id="progress-block" hidden>
-          <p class="margin-kicker">Proses</p>
+          <p class="margin-kicker" data-i18n="progress.title">Proses</p>
           <ol class="stages" id="progress-list">
-            <li data-stage="send"><span>01</span> Bingkai dikirim ke Flask</li>
-            <li data-stage="decode"><span>02</span> Pillow membaca gambar</li>
-            <li data-stage="face"><span>03</span> OpenCV melacak wajah</li>
-            <li data-stage="skin"><span>04</span> NumPy menghitung HSL</li>
-            <li data-stage="rule"><span>05</span> Aturan memilih musim</li>
+            <li data-stage="send"><span>01</span> <span data-i18n="stage.send">Bingkai dikirim ke Flask</span></li>
+            <li data-stage="decode"><span>02</span> <span data-i18n="stage.decode">Pillow membaca gambar</span></li>
+            <li data-stage="face"><span>03</span> <span data-i18n="stage.face">OpenCV melacak wajah</span></li>
+            <li data-stage="skin"><span>04</span> <span data-i18n="stage.skin">NumPy menghitung HSL</span></li>
+            <li data-stage="rule"><span>05</span> <span data-i18n="stage.rule">Aturan memilih musim</span></li>
           </ol>
         </div>
 
         <div class="note-block">
-          <p class="margin-kicker">Supaya angkanya benar</p>
+          <p class="margin-kicker" data-i18n="tips.title">Supaya angkanya benar</p>
           <ul class="tips">
-            <li>Cahaya siang dari depan, bukan lampu kuning dari atas.</li>
-            <li>Wajah menghadap kamera, tidak menunduk.</li>
-            <li>Tanpa filter dan tanpa makeup tebal.</li>
-            <li>Lepas kacamata yang memantulkan cahaya.</li>
+            <li data-i18n="tips.1">Cahaya siang dari depan, bukan lampu kuning dari atas.</li>
+            <li data-i18n="tips.2">Wajah menghadap kamera, tidak menunduk.</li>
+            <li data-i18n="tips.3">Tanpa filter dan tanpa makeup tebal.</li>
+            <li data-i18n="tips.4">Lepas kacamata yang memantulkan cahaya.</li>
           </ul>
         </div>
 
+        <div class="note-block" id="light-block">
+          <p class="margin-kicker" data-i18n="light.title">Kalibrasi cahaya</p>
+          <p class="margin-note" id="light-status" data-i18n="light.note">
+            Lampu ruangan menggeser warna kulit: lampu kuning membuat semua orang terlihat hangat.
+            Foto selembar kertas putih di bawah cahaya yang sama, lalu server memakai kertas itu
+            sebagai acuan.
+          </p>
+          <div class="light-acts">
+            <label class="btn-ghost sm" for="file-light" data-i18n="light.btn">Foto kertas putih</label>
+            <button class="link-quiet" id="btn-light-reset" hidden data-i18n="light.reset">Hapus kalibrasi</button>
+          </div>
+          <input type="file" id="file-light" accept="image/jpeg,image/png,image/webp" hidden>
+        </div>
+
         <div class="note-block note-block--quiet">
-          <p class="margin-kicker">Batas ukuran</p>
-          <p class="margin-note">Berkas di atas {{ max_upload_mb }} MB ditolak di browser, sebelum satu byte pun terkirim.
+          <p class="margin-kicker" data-i18n="size.title">Batas ukuran</p>
+          <p class="margin-note" data-i18n="size.note" data-i18n-vars="mb={{ max_upload_mb }}|px={{ max_image_size }}">Berkas di atas {{ max_upload_mb }} MB ditolak di browser, sebelum satu byte pun terkirim.
             Foto besar juga dikecilkan ke {{ max_image_size }} px supaya unggahan cepat.</p>
         </div>
       </aside>
@@ -327,16 +345,16 @@
     <header class="work-head">
       <button class="link-back" data-page="analisis">
         <svg width="16" height="16" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-arrow"/></svg>
-        Analisis ulang
+        <span data-i18n="result.back">Analisis ulang</span>
       </button>
-      <p class="frame-counter">Lembar 03 · Hasil</p>
+      <p class="frame-counter" data-i18n="result.crumb">Lembar 03 · Hasil</p>
     </header>
 
     <div class="developing" id="result-skeleton">
       <div class="dev-frame" aria-hidden="true"></div>
       <div class="dev-body">
-        <p class="dev-title">Mencetak lembar…</p>
-        <p class="dev-note">Server menghitung warna kulit, lalu memutuskan musimnya. Biasanya di bawah satu detik.</p>
+        <p class="dev-title" data-i18n="result.loading">Mencetak lembar…</p>
+        <p class="dev-note" data-i18n="result.loading.note">Server menghitung warna kulit, lalu memutuskan musimnya. Biasanya di bawah satu detik.</p>
         <div class="dev-lines" aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
     </div>
@@ -347,10 +365,10 @@
         <figure class="print" id="print">
           <img id="print-photo" alt="Foto dengan kotak wajah hasil deteksi OpenCV" hidden>
           <div class="print-empty" id="print-empty">
-            <p>Belum ada foto yang dicetak.</p>
+            <p data-i18n="result.empty">Belum ada foto yang dicetak.</p>
           </div>
           <figcaption>
-            <span id="print-face-note">Deteksi wajah OpenCV</span>
+            <span id="print-face-note" data-i18n="result.face">Deteksi wajah OpenCV</span>
             <span class="print-corner" id="print-box-note"></span>
           </figcaption>
         </figure>
@@ -365,10 +383,11 @@
           </div>
 
           <dl class="metrics metrics--tight">
-            <div><dt>piksel contoh</dt><dd id="m-pixels">-</dd></div>
-            <div><dt>bidang wajah</dt><dd id="m-face">-</dd></div>
-            <div><dt>aturan undertone</dt><dd id="m-warm">-</dd></div>
-            <div><dt>aturan kedalaman</dt><dd id="m-depth">-</dd></div>
+            <div><dt data-i18n="metric.pixels">piksel contoh</dt><dd id="m-pixels">-</dd></div>
+            <div><dt data-i18n="metric.face">bidang wajah</dt><dd id="m-face">-</dd></div>
+            <div><dt data-i18n="metric.light">cahaya</dt><dd id="m-light">-</dd></div>
+            <div><dt data-i18n="metric.warm">aturan undertone</dt><dd id="m-warm">-</dd></div>
+            <div><dt data-i18n="metric.depth">aturan kedalaman</dt><dd id="m-depth">-</dd></div>
           </dl>
 
           <div class="stamp stamp--result">
@@ -384,7 +403,7 @@
           <div class="result-act">
             <button class="btn-line" id="btn-pdf">
               <svg width="16" height="16" aria-hidden="true"><use href="#i-download"/></svg>
-              Unduh lembar PDF
+              <span data-i18n="result.pdf">Unduh lembar PDF</span>
             </button>
             <span class="act-note" id="pdf-status" role="status"></span>
           </div>
@@ -392,7 +411,7 @@
       </div>
 
       <section class="scoreboard" aria-label="Sebaran skor empat musim">
-        <h2 class="sheet-title">Sebaran empat musim</h2>
+        <h2 class="sheet-title" data-i18n="score.title">Sebaran empat musim</h2>
         <ul class="score-rows">
           {% for key, label, coord in [('spring','Musim Semi','hangat · terang'),('summer','Musim Panas','dingin · terang'),('autumn','Musim Gugur','hangat · gelap'),('winter','Musim Dingin','dingin · gelap')] %}
           <li class="score-row" data-score="{{ key }}">
@@ -403,25 +422,25 @@
           </li>
           {% endfor %}
         </ul>
-        <p class="score-note">Setiap tanda mewakili 3,1%. Musim dengan tanda terbanyak adalah keputusan aturan ambang, bukan probabilitas model.</p>
+        <p class="score-note" data-i18n="score.note">Setiap tanda mewakili 3,1%. Musim dengan tanda terbanyak adalah keputusan aturan ambang, bukan probabilitas model.</p>
       </section>
 
       <nav class="sheets" role="tablist" aria-label="Lembar hasil">
-        <button class="sheet-tab is-active" data-sheet="palet" role="tab" aria-selected="true">Palet</button>
-        <button class="sheet-tab" data-sheet="dandanan" role="tab" aria-selected="false">Dandanan</button>
-        <button class="sheet-tab" data-sheet="busana" role="tab" aria-selected="false">Busana</button>
-        <button class="sheet-tab" data-sheet="selebriti" role="tab" aria-selected="false">Selebriti</button>
-        <button class="sheet-tab" data-sheet="advisor" role="tab" aria-selected="false">Penasihat</button>
+        <button class="sheet-tab is-active" data-sheet="palet" role="tab" aria-selected="true"><span data-i18n="tabs.palette">Palet</span></button>
+        <button class="sheet-tab" data-sheet="dandanan" role="tab" aria-selected="false"><span data-i18n="tabs.makeup">Dandanan</span></button>
+        <button class="sheet-tab" data-sheet="busana" role="tab" aria-selected="false"><span data-i18n="tabs.fashion">Busana</span></button>
+        <button class="sheet-tab" data-sheet="selebriti" role="tab" aria-selected="false"><span data-i18n="tabs.celebrity">Selebriti</span></button>
+        <button class="sheet-tab" data-sheet="advisor" role="tab" aria-selected="false"><span data-i18n="tabs.advisor">Penasihat</span></button>
       </nav>
 
       <div class="sheet-panels">
         <div class="sheet-panel is-active" data-sheet-panel="palet">
           <div class="palet-group">
-            <h3 class="palet-title">Warna yang bekerja untukmu <span>klik untuk menyalin kode</span></h3>
+            <h3 class="palet-title"><span data-i18n="palette.best">Warna yang bekerja untukmu</span> <span data-i18n="palette.copy">klik untuk menyalin kode</span></h3>
             <div class="palet-grid" id="best-palette"></div>
           </div>
           <div class="palet-group">
-            <h3 class="palet-title">Warna yang mencuri perhatian dari wajahmu</h3>
+            <h3 class="palet-title" data-i18n="palette.avoid">Warna yang mencuri perhatian dari wajahmu</h3>
             <div class="palet-grid palet-grid--avoid" id="avoid-palette"></div>
           </div>
         </div>
@@ -430,9 +449,9 @@
           <div id="makeup-content"></div>
           <div class="ai-block">
             {% if ai_enabled %}
-            <button class="btn-line" id="btn-makeup">Minta saran dandanan dari {{ ai_provider_label }}</button>
+            <button class="btn-line" id="btn-makeup" data-i18n="makeup.ask" data-i18n-vars="provider={{ ai_provider_label }}">Minta saran dandanan dari {{ ai_provider_label }}</button>
             {% else %}
-            <p class="margin-note">Fitur AI nonaktif. Isi kredensial di <code>.env</code> (lihat <code>.env.example</code>).</p>
+            <p class="margin-note" data-i18n="ai.disabled">Fitur AI nonaktif. Isi kredensial di <code>.env</code> (lihat <code>.env.example</code>).</p>
             {% endif %}
             <div class="ai-out" id="makeup-ai-out"></div>
           </div>
@@ -444,8 +463,8 @@
 
         <div class="sheet-panel" data-sheet-panel="selebriti">
           <div class="celeb-head">
-            <h3 class="palet-title">Selebriti dengan tipe warna yang sama</h3>
-            <p class="margin-note">Foto diambil dari Wikipedia/Wikimedia saat diminta, lalu disimpan di cache server.</p>
+            <h3 class="palet-title" data-i18n="celeb.title">Selebriti dengan tipe warna yang sama</h3>
+            <p class="margin-note" data-i18n="celeb.note">Foto diambil dari Wikipedia/Wikimedia saat diminta, lalu disimpan di cache server.</p>
           </div>
           <p class="celeb-status" id="celebrity-status" role="status"></p>
           <div class="celeb-grid" id="celebrity-grid"></div>
@@ -453,26 +472,26 @@
 
         <div class="sheet-panel" data-sheet-panel="advisor">
           <div class="ai-block">
-            <h3 class="palet-title">Bacaan gaya dari fotomu</h3>
-            <p class="margin-note">Dijalankan otomatis setelah analisis selesai — hasilnya sudah siap saat lembar ini dibuka.</p>
+            <h3 class="palet-title" data-i18n="advisor.title">Bacaan gaya dari fotomu</h3>
+            <p class="margin-note" data-i18n="advisor.note">Dijalankan otomatis setelah analisis selesai — hasilnya sudah siap saat lembar ini dibuka.</p>
             <div class="ai-out" id="advisor-out"></div>
             {% if ai_enabled %}
-            <button class="btn-line" id="btn-advisor">Jalankan ulang bacaan gaya</button>
+            <button class="btn-line" id="btn-advisor" data-i18n="advisor.rerun">Jalankan ulang bacaan gaya</button>
             {% endif %}
           </div>
 
           <div class="ai-block">
-            <h3 class="palet-title">Nilai outfit</h3>
+            <h3 class="palet-title" data-i18n="outfit.title">Nilai outfit</h3>
             <label class="drop drop--sm" id="outfit-drop" for="outfit-input">
               <input type="file" id="outfit-input" accept="image/jpeg,image/png,image/webp" hidden>
-              <b>Pilih foto outfit</b>
-              <span>dinilai terhadap palet musimmu</span>
+              <b data-i18n="outfit.pick">Pilih foto outfit</b>
+              <span data-i18n="outfit.hint">dinilai terhadap palet musimmu</span>
             </label>
             <figure class="print-preview" id="outfit-preview-wrap" hidden>
               <img id="outfit-preview" alt="Pratinjau outfit">
             </figure>
             {% if ai_enabled %}
-            <button class="btn-line" id="btn-outfit" disabled>Nilai outfit</button>
+            <button class="btn-line" id="btn-outfit" disabled data-i18n="outfit.run">Nilai outfit</button>
             {% endif %}
             <div class="ai-out" id="outfit-out"></div>
           </div>
@@ -492,7 +511,7 @@
   <header class="chat-head">
     <div>
       <b>ColorAI</b>
-      <span class="chat-sub">{{ 'asisten · ' + ai_provider_label if ai_enabled else 'asisten nonaktif' }}</span>
+      <span class="chat-sub" data-i18n="{{ 'chat.sub' if ai_enabled else 'chat.sub.off' }}" data-i18n-vars="provider={{ ai_provider_label }}">{{ 'asisten · ' + ai_provider_label if ai_enabled else 'asisten nonaktif' }}</span>
     </div>
     <button class="chat-close" id="chat-close" aria-label="Tutup">
       <svg width="16" height="16" aria-hidden="true"><use href="#i-close"/></svg>
@@ -500,16 +519,16 @@
   </header>
   <div class="chat-log" id="chat-messages">
     <div class="chat-row ai">
-      <p>Halo. Saya ColorAI — saya membaca musim warnamu setelah analisis, lalu menjawab pertanyaan soal palet,
+      <p data-i18n="chat.greet">Halo. Saya ColorAI — saya membaca musim warnamu setelah analisis, lalu menjawab pertanyaan soal palet,
         dandanan, atau busana. Angka kulit tetap datang dari OpenCV, bukan dari saya.</p>
       {% if not ai_enabled %}
-      <p class="chat-warn">Penyedia AI belum dikonfigurasi di server, jadi saya belum bisa menjawab.</p>
+      <p class="chat-warn" data-i18n="chat.off">Penyedia AI belum dikonfigurasi di server, jadi saya belum bisa menjawab.</p>
       {% endif %}
     </div>
   </div>
   <form class="chat-form" id="chat-form">
-    <input id="chat-input" type="text" placeholder="Tanya soal warna, dandanan, busana…" autocomplete="off" maxlength="800">
-    <button type="submit" id="chat-send">Kirim</button>
+    <input id="chat-input" type="text" placeholder="Tanya soal warna, dandanan, busana…" autocomplete="off" maxlength="800" data-i18n="chat.placeholder" data-i18n-attr="placeholder">
+    <button type="submit" id="chat-send" data-i18n="chat.send">Kirim</button>
   </form>
 </aside>
 
@@ -520,6 +539,7 @@
   window.MAX_UPLOAD_MB = {{ max_upload_mb | int }};
   window.MAX_IMAGE_SIZE = {{ max_image_size | int }};
 </script>
+<script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
 <script src="{{ url_for('static', filename='js/core.js') }}"></script>
 <script src="{{ url_for('static', filename='js/camera.js') }}"></script>
 <script src="{{ url_for('static', filename='js/ui.js') }}"></script>

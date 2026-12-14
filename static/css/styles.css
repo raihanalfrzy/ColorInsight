@@ -166,6 +166,20 @@ code { font-family: var(--f-mono); font-size: .86em; color: var(--paper-2); }
 .ai-flag.is-on { color: #a9c8b2; }
 .ai-flag.is-off { color: #c8a6a6; }
 
+.rail-lang { display: inline-flex; border: 1px solid var(--hair); }
+
+.rail-lang button {
+  font-family: var(--f-mono);
+  font-size: 9.5px;
+  letter-spacing: .1em;
+  color: var(--muted);
+  padding: 4px 6px;
+  line-height: 1;
+}
+
+.rail-lang button[aria-pressed="true"] { background: var(--safelight); color: #fff; }
+.rail-lang button:not([aria-pressed="true"]):hover { color: var(--text); }
+
 .rail-menu {
   display: none;
   width: 38px; height: 38px;
@@ -282,6 +296,18 @@ code { font-family: var(--f-mono); font-size: .86em; color: var(--paper-2); }
 }
 
 .btn-ghost:hover { border-color: var(--muted); background: var(--room-2); }
+
+/* Kalibrasi cahaya: satu tombol kecil dan satu baris status, bukan kartu. */
+.light-acts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.btn-ghost.sm { padding: 7px 12px; font-size: 12px; letter-spacing: .04em; }
+.link-quiet {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  color: var(--muted-soft);
+  border-bottom: 1px solid transparent;
+}
+.link-quiet:hover { color: var(--muted-strong); border-bottom-color: var(--hair); }
 
 .btn-line {
   display: inline-flex;
