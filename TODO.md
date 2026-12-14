@@ -20,22 +20,38 @@ kulit dari latar menghasilkan angka yang salah tapi terlihat sah.
 - **Sisa**: istilah "undertone", "outfit", dan nama Korea (겨울 쿨톤) sengaja
   dipertahankan karena dipakai di literatur personal color Indonesia.
 
-## 3. Toggle bahasa (ID/EN)  ☐ belum
+## 3. Toggle bahasa (ID/EN)  ☑ selesai
 
-Belum dikerjakan. Rencana: `static/js/i18n.js` dengan kamus `{id, en}` dan atribut
-`data-i18n` pada teks statis, tombol di rel atas, pilihan disimpan di
-`localStorage` (kunci `ci-lang`). Pesan dari server dan saran model tetap Bahasa
-Indonesia — tombol harus menyatakan itu, jangan berpura-pura dwibahasa penuh.
+`static/js/i18n.js`: kamus `{id, en}` untuk teks antarmuka, atribut `data-i18n`
+(plus `data-i18n-attr` untuk placeholder/aria-label dan `data-i18n-vars` untuk
+angka dari Jinja), pilihan disimpan di `localStorage` (`ci-lang`). Kontrolnya
+dua tombol kecil ID/EN di rel atas, yang aktif terisi lampu safelight.
 
-## 4. Perbaiki pembuatan PDF  ☑ selesai
+Batasnya dinyatakan di UI: **deskripsi musim, saran model, dan pesan galat dari
+server tetap Bahasa Indonesia** — menerjemahkan keluaran model berarti mengklaim
+sesuatu yang tidak dikendalikan aplikasi.
 
-- Tabel **"Metode dan Bukti"** di halaman 1: piksel contoh, bidang wajah, aturan
-  undertone (hue + rentang 10–45°), aturan kedalaman (L + ambang 58%), sumber angka.
-- Judul "Palet Warna Terbaik" dibungkus `KeepTogether` supaya tidak tertinggal
-  sendirian di kaki halaman (bug yang muncul begitu tabel metode ditambahkan).
-- Teks "Menggunakan area tengah gambar" dihapus (tidak ada lagi jalur itu).
-- Diperiksa dengan `pdftotext` + render halaman 1: 3 halaman, tabel rata, tidak
-  ada teks terpotong.
+Sekalian: copy Indonesia yang kaku ditulis ulang. Deskripsi empat musim tidak
+lagi berteriak ("Kamu memancarkan kehangatan dan kesegaran!") tapi menjelaskan
+apa yang diukur dan warna apa yang biasanya bekerja.
+
+## 4. PDF: lembar bukti, bukan brosur  ☑ selesai
+
+Generator lama masih desain lavender/pastel dari versi pertama, tidak lagi sama
+dengan antarmuka. Sekarang tiga lembar (A4):
+
+1. **Cetakan** (ruang gelap): foto yang diukur dengan kotak wajah OpenCV, lima
+   nilai ukur, skor empat musim sebagai deret tanda, jalur data lima tahap.
+2. **Catatan** (kertas terang): tabel metode dan bukti (piksel, bidang wajah,
+   aturan hue/lightness, kalibrasi cahaya), palet bekerja, palet dihindari
+   (dicetak dengan warna aslinya lalu dicoret), makeup, fashion.
+3. **Pengesahan**: bukti deteksi lebih besar, selebriti, catatan, kolom tanda
+   tangan di dasar halaman.
+
+Font dibundel di `static/fonts/` (Archivo, Roboto Mono, Special Elite, subset
+Noto Sans KR untuk 봄/여름/가을/겨울). Tanpa itu Hangul jadi kotak di Linux dan
+Docker, dan PDF di laptop lain tidak sama. Kalau font hilang, generator jatuh ke
+Helvetica/Courier dan tetap menghasilkan PDF.
 
 ## 5. Analisis ulang memakai cache lama  ☑ selesai
 
@@ -75,12 +91,33 @@ digelapkan agar kontras tetap AA.
 - Berkas ditolak di browser sebelum diunggah, lalu dikecilkan ke 1024 px.
 - Warna kotak deteksi diperbaiki: OpenCV memakai BGR, jadi nilai lama tampil biru.
 - Sampel kulit dipindah ke dua pipi (dulu dahi+alis ikut menangkap rambut & mata).
+  Jendela pipi dirapatkan ke 52–72% tinggi dan 10–30% / 70–90% lebar: jendela
+  lama ikut menangkap sudut mulut dan lipatan hidung–bibir pada wajah tersenyum.
 - UI menampilkan jumlah piksel contoh + aturan yang dipakai.
 - Redesain "Lembar Bukti" (HTML/CSS/JS baru), 124 test lulus.
 
+## 8. Kalibrasi cahaya (kertas putih)  ☑ selesai
+
+Lampu ruangan menggeser hue kulit: di bawah tungsten semua orang terlihat hangat,
+di bawah neon semua terlihat dingin — musim jadi ditentukan lampu, bukan kulit.
+`modules/lighting.py` menghitung gain per kanal dari **satu foto kertas putih**
+(metode kalibrasi warna standar), lalu gain itu diterapkan ke frame analisis.
+Kertas juga menormalkan kecerahan gain supaya lightness (ambang L 58%) tidak ikut
+bergeser.
+
+- `POST /api/light` menyimpan gain di session (per pengguna, bukan global),
+  `GET` membacanya, `DELETE` menghapus.
+- UI: blok "Kalibrasi cahaya" di panel analisis; hasil PDF mencetak suhu cahaya
+  dan gain-nya sebagai bagian dari bukti.
+- Kondisi cahaya dilaporkan (`clip`, `luma`, `warning`) tanpa menyembunyikan
+  hasil: gelap/silau adalah saran foto ulang, bukan alasan menolak analisis.
+
+Yang **tidak** diklaim: menaksir illuminant dari frame wajah sendiri. Kulit
+selalu hangat, jadi acuan dari kulit akan menghapus warna kulit itu sendiri.
+Tanpa kertas putih, koreksi dilewati dan itu dilaporkan.
+
 ## Masih terbuka
 
-- [ ] Toggle bahasa ID/EN (item 3).
 - [ ] README: rate limit, cache selebriti, langkah kunci Gemini dari Raihan,
       angka ukuran Docker vs VM.
 - [ ] `DESIGN.md` (token + aturan dunia Lembar Bukti).
@@ -89,3 +126,8 @@ digelapkan agar kontras tetap AA.
       tanpa persetujuan. UI kini menampilkan aturan itu apa adanya.
 - [ ] Kunci Gemini dari Raihan: tempel di `.env`, set `AI_PROVIDER=gemini`,
       restart, cek `/api/status`.
+- [ ] Kotak Haar masih memuat dagu/leher di tepi bawah (tidak ada landmark untuk
+      memotongnya). Tepi atas sudah dipangkas ke kulit pertama kalau kotak mulai
+      di rambut. Kalau butuh kotak ketat, jalannya adalah detektor berlandmark
+      (YuNet di OpenCV, model 232 KB) — itu mengubah arsitektur yang ditulis di
+      Penulisan, jadi perlu keputusan.

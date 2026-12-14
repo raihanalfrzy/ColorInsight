@@ -54,6 +54,25 @@ curl -s http://127.0.0.1:5051/api/status
 # {"ai_enabled":true,"provider":"openai","model":"hermes-aux",...}
 ```
 
+## Bahasa dan font
+
+Antarmuka punya dua bahasa (ID/EN) lewat `static/js/i18n.js`; pilihannya disimpan
+di `localStorage`. Isi musim, saran AI, dan pesan galat server tetap Bahasa
+Indonesia — tombolnya menyatakan itu, bukan berpura-pura dwibahasa penuh.
+
+Font tidak diambil dari Google Fonts saat runtime: Archivo, Roboto Mono, Special
+Elite, dan subset Noto Sans KR (untuk 봄/여름/가을/겨울) ada di `static/fonts/`
+dengan lisensi SIL Open Font License. Dipakai bersama oleh CSS dan generator PDF,
+jadi lembar cetak tetap sama di laptop lain tanpa internet.
+
+## Kalibrasi cahaya
+
+Lampu ruangan menggeser hue kulit. Foto selembar kertas putih di bawah cahaya
+yang sama (tombol **Foto kertas putih** di panel analisis); server menghitung gain
+per kanal dari kertas itu dan memakainya untuk analisis berikutnya. Hasil PDF
+mencetak suhu cahaya dan gain-nya. Tanpa kalibrasi, angka memakai warna kamera
+apa adanya dan PDF menulis "tanpa kalibrasi".
+
 ## Docker
 
 ```bash
@@ -85,6 +104,9 @@ modules/gemini_ai.py    penyedia Gemini (resolusi model runtime)
 modules/openai_provider.py  penyedia OpenAI-compatible
 modules/llm.py          pemilih penyedia (AI_PROVIDER)
 modules/face_analysis.py    decode gambar + deteksi wajah
+modules/lighting.py         kalibrasi cahaya dari kertas putih
 modules/color_classifier.py data 4 musim + klasifikasi deterministik
-modules/pdf_generator.py    export hasil ke PDF
+modules/pdf_generator.py    export hasil ke PDF (3 lembar, font bundel)
+static/js/i18n.js           kamus ID/EN untuk teks antarmuka
+static/fonts/               font bundel (OFL) untuk CSS dan PDF
 ```

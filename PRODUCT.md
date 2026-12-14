@@ -56,7 +56,14 @@ Confirmed working capabilities:
 - Per-season static content: best/avoid palettes, makeup, fashion, keywords, Korean name.
 - LLM (Gemini API or any OpenAI-compatible endpoint): style reading, outfit scoring, makeup
   text, chat advisor with guard rails.
-- PDF report generation (reportlab), exported from the stored server-side result.
+- PDF report generation (reportlab) as three A4 sheets — dark proof print, paper notes,
+  signed approval page — exported from the stored server-side result. Fonts are bundled in
+  `static/fonts` so the export is identical on any machine without network access.
+- Light calibration: one photo of white paper under the room light yields per-channel gains
+  and an estimated colour temperature, applied to every later analysis (per session). Without
+  a calibration the frame is used as-is and that fact is printed on the report.
+- Interface language toggle (Indonesian / English) for application chrome. Season copy, model
+  answers and server errors stay Indonesian by design; the control says so.
 - Result stored server-side keyed by a small session id (in-memory LRU, 2h TTL).
 
 Constraints:
@@ -65,6 +72,9 @@ Constraints:
 - Gemini free tier is quota-limited per project; the deployed demo currently routes through a
   local OpenAI-compatible gateway, and a Gemini key is expected from a collaborator.
 - AI output cannot be trusted structurally: it must degrade to a truthful empty state.
+- Light cannot be estimated from a face alone — skin is always warm, so a skin-derived white
+  balance would erase the measurement. A reference (white paper) or an explicit "uncalibrated"
+  label is the only honest option; exposure is reported, never silently corrected.
 - The classifier currently returns hard 100/0 splits for many samples; the interface must not
   pretend those are probabilities if that remains true.
 - No celebrity imagery is bundled; photos will be resolved at runtime from Wikimedia.
