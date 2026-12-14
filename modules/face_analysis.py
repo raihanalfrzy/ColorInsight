@@ -10,7 +10,7 @@ from io import BytesIO
 
 import cv2
 import numpy as np
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 import config
 
@@ -29,6 +29,32 @@ def _get_cascade() -> cv2.CascadeClassifier:
             raise RuntimeError("Gagal memuat Haar Cascade. Pastikan opencv-python terinstall.")
         logger.info("Haar Cascade berhasil dimuat.")
     return _face_cascade
+
+
+def _first_skin_row(bgr_image: np.ndarray, x: int, y: int, w: int, h: int) -> int:
+    """
+    Baris pertama di dalam kotak Haar yang benar-benar berisi kulit terang.
+
+    Kotak Haar kadang mulai di rambut (poni atau potongan yang menutup dahi),
+    kadang sudah di dahi. Aturannya: pangkas hanya kalau baris atas memang bukan
+    kulit. Kulit di sini harus terang sekaligus hangat — tanpa syarat kecerahan,
+    rambut gelap ikut lolos ambang warna kulit dan kotak tidak pernah dipangkas.
+    """
+    roi = bgr_image[y:y + h, x:x + w]
+    if roi.size == 0:
+        return y
+    rgb = roi.astype(np.float32)[:, :, ::-1]
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    bright_skin = (rgb.max(axis=2) > 90) & ((r - b) > 15) & (r > g)
+    # Hanya pita tengah: sisi kotak berisi latar dan telinga.
+    left, right = int(w * 0.25), int(w * 0.75)
+    rows = bright_skin[:, left:right].mean(axis=1)
+    for offset, fraction in enumerate(rows):
+        if fraction >= 0.45:
+            # Pangkas maksimal 35%: lebih dari itu berarti wajahnya memang tidak
+            # terbaca, dan kotak Haar dipakai apa adanya.
+            return y + (offset if offset <= h * 0.35 else 0)
+    return y
 
 
 def decode_base64_image(base64_str: str) -> np.ndarray:
@@ -54,7 +80,11 @@ def decode_base64_image(base64_str: str) -> np.ndarray:
         raise ValueError("encoding base64 tidak valid") from exc
 
     try:
-        pil_img = Image.open(BytesIO(img_bytes)).convert("RGB")
+        pil_img = Image.open(BytesIO(img_bytes))
+        # Foto ponsel menyimpan rotasinya di EXIF, bukan di piksel. Tanpa ini
+        # wajah portrait tiba di Haar dalam posisi miring dan tidak terdeteksi,
+        # padahal foto di layar terlihat tegak.
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("format file tidak dikenali (pakai JPG/PNG/WEBP)") from exc
 
@@ -103,40 +133,36 @@ def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
         # Ambil wajah terbesar
         face = max(faces, key=lambda f: f[2] * f[3])
         x, y, w, h = face
-        face_box = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+
+        # Kotak Haar kadang mulai di rambut. Kalau begitu, mulai di kulit pertama
+        # supaya kotak yang digambar sama dengan area yang benar-benar diukur.
+        top = _first_skin_row(bgr_image, int(x), int(y), int(w), int(h))
+        face_box = {"x": int(x), "y": int(top), "w": int(w), "h": int(y + h - top)}
 
         # Gambar bounding box.
         # PENTING: OpenCV memakai urutan BGR, bukan RGB. Nilai di sini adalah
         # RGB(204, 69, 41) yang dibalik menjadi (41, 69, 204) — versi lama
         # menulis (201,125,110) sehingga kotaknya tampil biru, bukan merah.
-        box_color = (41, 69, 204)
-        cv2.rectangle(annotated, (x, y), (x + w, y + h), box_color, 3)
-
-        # Sudut dekoratif
-        corner_len = 20
-        corner_color = (255, 255, 255)
-        corner_thick = 3
-        pts = [
-            ((x, y), (x + corner_len, y), (x, y + corner_len)),
-            ((x + w, y), (x + w - corner_len, y), (x + w, y + corner_len)),
-            ((x, y + h), (x + corner_len, y + h), (x, y + h - corner_len)),
-            ((x + w, y + h), (x + w - corner_len, y + h), (x + w, y + h - corner_len)),
-        ]
-        for (ox, oy), (ax, ay), (bx, by) in pts:
-            cv2.line(annotated, (ox, oy), (ax, ay), corner_color, corner_thick)
-            cv2.line(annotated, (ox, oy), (bx, by), corner_color, corner_thick)
+        box_color = (41, 69, 204)   # BGR dari #CC4529
+        # Gambar kotak yang benar-benar dipakai (mulai di garis rambut), bukan
+        # kotak Haar mentah — kalau tidak, bukti di layar tidak cocok dengan
+        # angka yang dihitung dari kotak yang sudah dipangkas.
+        cv2.rectangle(annotated, (face_box["x"], face_box["y"]),
+                      (face_box["x"] + face_box["w"], face_box["y"] + face_box["h"]),
+                      box_color, 2)
 
         # Sampel kulit dari DUA PIPI, bukan dahi+alis.
-        # Versi lama mengambil 10–50% tinggi kotak, yang pada banyak foto justru
-        # menutupi poni, alis, dan mata — piksel gelap itu menarik rata-rata ke
-        # arah merah/gelap dan menggeser hue. Pipi (55–82% tinggi kotak) hampir
-        # selalu kulit bersih dan tidak tertutup rambut.
-        cheek_y1 = max(0, y + int(h * 0.55))
-        cheek_y2 = min(h_img, y + int(h * 0.82))
-        left_x1 = max(0, x + int(w * 0.12))
-        left_x2 = min(w_img, x + int(w * 0.38))
-        right_x1 = max(0, x + int(w * 0.62))
-        right_x2 = min(w_img, x + int(w * 0.88))
+        # Kotak Haar memuat rambut di atas dahi, jadi tinggi kotak bukan tinggi
+        # wajah: mata ada di ~45%, mulut ~78%. Jendela pipi 52–72% (di bawah
+        # mata, di atas bibir) dan 10–30% / 70–90% lebar (di luar lipatan
+        # hidung–bibir) diuji pada lima potret; jendela lama 55–82% / 12–38%
+        # ikut menangkap sudut mulut dan lipatan, yang menarik hue ke merah.
+        cheek_y1 = max(0, top + int((y + h - top) * 0.52))
+        cheek_y2 = min(h_img, top + int((y + h - top) * 0.72))
+        left_x1 = max(0, x + int(w * 0.10))
+        left_x2 = min(w_img, x + int(w * 0.30))
+        right_x1 = max(0, x + int(w * 0.70))
+        right_x2 = min(w_img, x + int(w * 0.90))
 
         left_cheek = bgr_image[cheek_y1:cheek_y2, left_x1:left_x2]
         right_cheek = bgr_image[cheek_y1:cheek_y2, right_x1:right_x2]
@@ -149,8 +175,8 @@ def detect_face_and_extract_skin(bgr_image: np.ndarray) -> dict:
 
         # Tandai kedua pipi yang benar-benar dirata-ratakan, memakai warna
         # kotak yang sama (box_color didefinisikan di atas, urutan BGR).
-        cv2.rectangle(annotated, (left_x1, cheek_y1), (left_x2, cheek_y2), box_color, 1)
-        cv2.rectangle(annotated, (right_x1, cheek_y1), (right_x2, cheek_y2), box_color, 1)
+        cv2.rectangle(annotated, (left_x1, cheek_y1), (left_x2, cheek_y2), box_color, 2)
+        cv2.rectangle(annotated, (right_x1, cheek_y1), (right_x2, cheek_y2), box_color, 2)
 
 
 

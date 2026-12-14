@@ -10,13 +10,17 @@ Mengunci perbaikan yang dilakukan saat audit kode:
   - export PDF tetap jalan setelah analisis
 """
 
+import base64
 import json
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 import config
 from modules import gemini_ai
 from modules.color_classifier import classify_personal_color
+from modules.face_analysis import decode_base64_image
 
 
 # ── Klasifikasi ────────────────────────────────────────────────────────────
@@ -149,3 +153,22 @@ class TestExportPdfAfterAnalyze:
         assert resp.status_code == 200
         assert resp.headers["Content-Type"] == "application/pdf"
         assert resp.data[:4] == b"%PDF"
+
+# ── Dekode gambar ──────────────────────────────────────────────────────────
+class TestImageDecoding:
+    def test_exif_orientation_is_applied(self):
+        """Foto ponsel portrait menyimpan rotasi di EXIF, bukan di piksel.
+
+        Tanpa exif_transpose, Haar menerima wajah dalam posisi miring dan tidak
+        mendeteksi apa pun — padahal foto di layar terlihat tegak.
+        """
+        src = Image.new("RGB", (60, 40), (200, 170, 140))
+        exif = src.getexif()
+        exif[274] = 6  # Orientation: putar 90°
+        buf = BytesIO()
+        src.save(buf, "JPEG", exif=exif)
+
+        bgr = decode_base64_image(
+            "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        )
+        assert bgr.shape[:2] == (60, 40)  # tinggi 60, lebar 40: sudah diputar

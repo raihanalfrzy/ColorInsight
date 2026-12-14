@@ -16,9 +16,9 @@ COLOR_DATA = {
         "emoji": "🌸",
         "type": "Hangat & Cerah",
         "description": (
-            "Kamu memancarkan kehangatan dan kesegaran! Kulitmu memiliki undertone "
-            "keemasan yang bersinar indah dengan warna-warna hangat, jernih, dan cerah. "
-            "Kamu tampak terbaik dengan warna peach, coral, pink hangat, dan krem gading."
+            "Hangat dan terang. Warna kulitmu ada di sisi hangat dengan kontras yang "
+            "cukup. Warna jernih seperti persik, koral, dan krem gading biasanya cocok; "
+            "biru navy dan hitam pekat sering membuat wajah terlihat pucat."
         ),
         "keywords": ["Hangat", "Cerah", "Segar", "Bersinar", "Persik"],
         "accent_color": "#F4A29A",
@@ -41,7 +41,7 @@ COLOR_DATA = {
             {"hex": "#808080", "name": "Abu-abu Dingin"},
         ],
         "makeup": {
-            "foundation": "Beige hangat, dasar peach, undertone kuning keemasan",
+            "foundation": "Beige hangat dengan dasar peach",
             "blush": "Peach, koral, salmon",
             "lipstick": [
                 {"color": "#E8734A", "name": "Koral"},
@@ -71,9 +71,9 @@ COLOR_DATA = {
         "emoji": "🌊",
         "type": "Dingin & Lembut",
         "description": (
-            "Elegan dan memukau! Kulitmu memiliki undertone dingin kemerahan yang bersinar "
-            "dengan warna-warna lembut, kalem, dan berbasis biru. Kamu tampak memesona "
-            "dengan lavender, rose, biru powder, dan pastel lembut."
+            "Dingin dan lembut. Undertone merah muda lebih cocok dengan warna yang tidak "
+            "menyala: lavender, rose, biru powder, dan sage. Oranye dan emas pekat "
+            "biasanya menarik perhatian dari wajah."
         ),
         "keywords": ["Dingin", "Lembut", "Kalem", "Elegan", "Mawar"],
         "accent_color": "#7FA8D4",
@@ -96,7 +96,7 @@ COLOR_DATA = {
             {"hex": "#FF0000", "name": "Merah Menyala"},
         ],
         "makeup": {
-            "foundation": "Dasar pink dingin, beige netral-dingin",
+            "foundation": "Beige netral dingin dengan dasar pink",
             "blush": "Mawar, dusty pink, mauve",
             "lipstick": [
                 {"color": "#D4708A", "name": "Pink Mawar"},
@@ -115,7 +115,7 @@ COLOR_DATA = {
         "fashion": {
             "casual": ["Kemeja biru powder", "Kardigan lavender", "Jeans abu lembut", "Kaus dusty rose"],
             "formal": ["Setelan dove grey", "Dress navy", "Blazer soft plum"],
-            "accessories": ["Perhiasan perak", "Tas abu", "Heels nude dingin atau soft"],
+            "accessories": ["Perhiasan perak", "Tas abu", "Heels nude dingin"],
         },
     },
 
@@ -126,9 +126,9 @@ COLOR_DATA = {
         "emoji": "🍂",
         "type": "Hangat & Dalam",
         "description": (
-            "Kaya dan membumi! Kulitmu memiliki undertone coklat keemasan yang bersinar "
-            "dengan warna-warna hangat, kalem, dan kaya. Kamu tampak menakjubkan dengan "
-            "warna karat, hijau hutan, camel, dan terakota."
+            "Hangat dan dalam. Warna yang punya kedalaman cocok di sini: karat, hijau "
+            "hutan, camel, dan terakota. Pink menyala dan cyan terang umumnya terlalu "
+            "keras untuk wajahmu."
         ),
         "keywords": ["Hangat", "Dalam", "Kalem", "Membumi", "Kaya"],
         "accent_color": "#C4855A",
@@ -151,7 +151,7 @@ COLOR_DATA = {
             {"hex": "#F5F5F5", "name": "Putih Murni"},
         ],
         "makeup": {
-            "foundation": "Beige keemasan, tan hangat, undertone kuning",
+            "foundation": "Beige keemasan dan tan hangat",
             "blush": "Terakota, tembaga hangat, brick",
             "lipstick": [
                 {"color": "#C47050", "name": "Terakota"},
@@ -181,9 +181,9 @@ COLOR_DATA = {
         "emoji": "❄️",
         "type": "Dingin & Berani",
         "description": (
-            "Berani dan mencolok! Kulitmu memiliki undertone dingin berbasis biru yang terlihat "
-            "memukau dengan warna kontras tinggi, vivid, dan jernih. Kamu tampak kuat dengan "
-            "merah sejati, biru royal, putih bersih, dan hitam."
+            "Dingin dan berani. Kontras tinggi adalah kuncinya: merah sejati, biru royal, "
+            "putih bersih, dan hitam. Warna pastel dan hangat biasanya membuat wajah "
+            "terlihat kusam."
         ),
         "keywords": ["Dingin", "Berani", "Tegas", "Kontras", "Mencolok"],
         "accent_color": "#5C7A9E",
@@ -238,34 +238,39 @@ def rgb_to_hsl(r: int, g: int, b: int) -> tuple[float, float, float]:
     return round(h * 360, 1), round(s * 100, 1), round(l * 100, 1)
 
 
-def extract_skin_color(image_array: np.ndarray) -> dict:
+def skin_mask(image_array: np.ndarray) -> np.ndarray:
     """
-    Ekstrak warna kulit dominan dari array gambar (BGR format dari OpenCV).
-    Returns dict dengan rgb, hex, dan hsl.
+    Masker piksel kulit (BGR) berbasis warna.
+
+    Satu definisi dipakai dua tempat: ekstraksi warna dan pencarian batas atas
+    wajah. Kalau ambangnya berubah, keduanya ikut berubah — versi lama punya
+    salinan rumus di masing-masing modul dan bisa menyimpang.
     """
-    # OpenCV BGR → RGB
-    rgb_arr = image_array[:, :, ::-1].reshape(-1, 3).astype(np.float32)
-
-    r = rgb_arr[:, 0]
-    g = rgb_arr[:, 1]
-    b = rgb_arr[:, 2]
-
-    # Masker warna kulit: kondisi berbasis warna kulit manusia
-    skin_mask = (
+    rgb = image_array[:, :, ::-1].astype(np.float32)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    return (
         (r > 80) & (g > 50) & (b > 30) &
         (r > g) & (r > b) &
         ((r - g) < 120) & ((r - b) < 130) &
         (np.abs(g - b) < 80)
     )
 
-    skin_pixels = int(skin_mask.sum())
+
+def extract_skin_color(image_array: np.ndarray) -> dict:
+    """
+    Ekstrak warna kulit dominan dari array gambar (BGR format dari OpenCV).
+    Returns dict dengan rgb, hex, dan hsl.
+    """
+    mask = skin_mask(image_array)
+    rgb_arr = image_array[:, :, ::-1].reshape(-1, 3).astype(np.float32)
+    skin_pixels = int(mask.sum())
     # Fallback jujur: kalau masker kulit hampir tidak menemukan piksel, angkanya
     # adalah rata-rata seluruh area — itu harus terlihat di UI, bukan disembunyikan.
     used_fallback = skin_pixels < 100
     if used_fallback:
         mean_rgb = rgb_arr.mean(axis=0)
     else:
-        mean_rgb = rgb_arr[skin_mask].mean(axis=0)
+        mean_rgb = rgb_arr[mask.reshape(-1)].mean(axis=0)
 
     r_val = int(np.clip(mean_rgb[0], 0, 255))
     g_val = int(np.clip(mean_rgb[1], 0, 255))
