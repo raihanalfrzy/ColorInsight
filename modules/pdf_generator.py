@@ -882,7 +882,8 @@ def _light_line(light) -> str:
         return "-"
     if light.get("calibrated"):
         cct = light.get("cct")
-        text = "kertas putih" + (f" · {int(cct):,} K".replace(",", ".") if cct else "")
+        label = "kertas putih (dalam frame)" if light.get("mode") == "in_frame" else "kertas putih"
+        text = label + (f" · {int(cct):,} K".replace(",", ".") if cct else "")
     else:
         text = "tanpa kalibrasi"
     warn = light.get("warning")
@@ -917,8 +918,9 @@ def _light_detail(light) -> str:
     gain = light.get("gain") or {}
     parts = [f"{_n2(gain.get(k))}" for k in ("r", "g", "b") if gain.get(k) is not None]
     cct = light.get("cct")
+    label = "kertas putih (dalam frame)" if light.get("mode") == "in_frame" else "kertas putih"
     return (
-        "kertas putih"
+        label
         + (f" · {int(cct):,} K".replace(",", ".") if cct else "")
         + (" · gain " + " / ".join(parts) if parts else "")
     )

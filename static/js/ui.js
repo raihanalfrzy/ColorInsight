@@ -294,6 +294,15 @@
     renderFashion(season.fashion);
 
     state.data = data;
+    if (data.lighting) {
+      lightState = {
+        calibrated: !!data.lighting.calibrated,
+        mode: data.lighting.mode || null,
+        gain: data.lighting.gain || null,
+        cct: data.lighting.cct || null,
+      };
+      renderLightStatus();
+    }
   }
 
   function showResult(data) {
@@ -342,9 +351,7 @@
 
   function renderLightStatus() {
     const status = document.getElementById("light-status");
-    const reset = document.getElementById("btn-light-reset");
     if (!status) return;
-    if (reset) reset.hidden = !lightState.calibrated;
     if (!lightState.calibrated) {
       status.textContent = CI.t("light.note");
       return;
@@ -352,46 +359,13 @@
     const g = lightState.gain || {};
     const gains = [g.r, g.g, g.b].map(function (v) { return num(v); }).join(" / ");
     status.textContent = CI.t("status.light.on", {
-      cct: lightState.cct ? Number(lightState.cct).toLocaleString("id-ID") : "-",
+      cct: lightState.cct ? Number(lightState.cct).toLocaleString(CI.i18n.current() === "id" ? "id-ID" : "en-GB") : "-",
       gains: gains,
     });
   }
 
   function initLight() {
-    const input = document.getElementById("file-light");
-    const reset = document.getElementById("btn-light-reset");
-    if (!input) return;
-
-    input.addEventListener("change", async function () {
-      const file = input.files && input.files[0];
-      if (!file) return;
-      const status = document.getElementById("light-status");
-      if (status) status.textContent = CI.t("status.light.measuring");
-      try {
-        const info = await CI.calibrateLight(file);
-        lightState = { calibrated: true, gain: info.gain, cct: info.cct };
-        renderLightStatus();
-        toast(CI.t("status.light.ok"), "ok", 2600);
-      } catch (e) {
-        if (status) status.textContent = e.message || CI.t("status.light.failed");
-      } finally {
-        input.value = "";
-      }
-    });
-
-    if (reset) {
-      reset.addEventListener("click", async function () {
-        await CI.clearLight();
-        lightState = { calibrated: false };
-        renderLightStatus();
-        toast(CI.t("status.light.cleared"), "ok", 2000);
-      });
-    }
-
-    CI.lightState().then(function (info) {
-      lightState = { calibrated: !!(info && info.calibrated), gain: info && info.gain, cct: info && info.cct };
-      renderLightStatus();
-    }).catch(function () { renderLightStatus(); });
+    renderLightStatus();
   }
 
   function showSkeleton() {

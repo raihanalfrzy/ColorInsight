@@ -149,3 +149,109 @@ def test_analyze_reports_lighting_state(client, fake_face, dummy_face_b64):
     assert calib["lighting"]["calibrated"] is True
     assert calib["lighting"]["cct"] is not None
     client.delete("/api/light")
+
+
+# ── In-frame: kertas putih di samping wajah dalam satu foto ──────────────
+
+
+def _in_frame_scene(cast=(1.0, 0.85, 0.70), paper_side="right") -> tuple[np.ndarray, dict, dict]:
+    """Frame 240×320 berisi wajah di tengah-kiri dan kertas putih di sisi samping."""
+    frame = np.full((240, 320, 3), (45, 45, 45), dtype=np.float32)
+    face_box = {"x": 85, "y": 50, "w": 90, "h": 120}
+    frame[50:170, 85:175] = SKIN_BGR
+    if paper_side == "left":
+        paper_px = {"x": 10, "y": 50, "w": 65, "h": 130}
+    else:
+        paper_px = {"x": 210, "y": 45, "w": 85, "h": 145}
+    frame[
+        paper_px["y"] : paper_px["y"] + paper_px["h"],
+        paper_px["x"] : paper_px["x"] + paper_px["w"],
+    ] = (205, 205, 205)
+    rgb = frame[:, :, ::-1] * np.array(cast, dtype=np.float32)
+    bgr = np.clip(rgb, 0, 255)[:, :, ::-1].round().astype(np.uint8)
+    paper_norm = {
+        "x": paper_px["x"] / 320.0,
+        "y": paper_px["y"] / 240.0,
+        "w": paper_px["w"] / 320.0,
+        "h": paper_px["h"] / 240.0,
+    }
+    return bgr, face_box, paper_norm
+
+
+def test_in_frame_with_paper_box_restores_skin_hue():
+    neutral_bgr, face_box, _ = _in_frame_scene(cast=(1.0, 1.0, 1.0))
+    neutral_hue = extract_skin_color(neutral_bgr[50:170, 85:175])["hsl"]["h"]
+
+    warm_bgr, _, paper_norm = _in_frame_scene(cast=(1.0, 0.85, 0.70))
+    info = lighting.gains_from_in_frame(warm_bgr, face_box=face_box, paper_box=paper_norm)
+    corrected = lighting.apply_gains(warm_bgr, info["gain"])
+    corrected_hue = extract_skin_color(corrected[50:170, 85:175])["hsl"]["h"]
+
+    assert info["mode"] == "in_frame"
+    assert 2800 <= info["cct"] <= 5200
+    assert abs(corrected_hue - neutral_hue) < 3.0
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_in_frame_auto_finds_paper_beside_face(side):
+    bgr, face_box, _ = _in_frame_scene(cast=(1.0, 0.85, 0.70), paper_side=side)
+    info = lighting.gains_from_in_frame(bgr, face_box=face_box, paper_box=None)
+    assert info["mode"] == "in_frame"
+    assert 2800 <= info["cct"] <= 5200
+    assert info["paper_box"]["w"] > 0 and info["paper_box"]["h"] > 0
+
+
+def test_in_frame_ignores_clipped_glare():
+    bgr, face_box, paper_norm = _in_frame_scene(cast=(1.0, 0.85, 0.70))
+    # Bagian atas kertas dibuat silau penuh (255, 255, 255); piksel itu harus diabaikan.
+    bgr[45:75, 210:295] = (255, 255, 255)
+    info = lighting.gains_from_in_frame(bgr, face_box=face_box, paper_box=paper_norm)
+    assert 2800 <= info["cct"] <= 5200
+
+
+def test_in_frame_rejects_without_white_paper():
+    no_paper = np.full((240, 320, 3), (45, 45, 45), dtype=np.uint8)
+    face_box = {"x": 85, "y": 50, "w": 90, "h": 120}
+    no_paper[50:170, 85:175] = SKIN_BGR
+    with pytest.raises(ValueError) as exc:
+        lighting.gains_from_in_frame(no_paper, face_box=face_box)
+    assert "Kertas putih tidak terlihat" in str(exc.value)
+
+
+def test_analyze_in_frame_endpoint_requires_paper_and_calibrates(client, monkeypatch):
+    import app as flask_app_module
+
+    def _mock_detect(img):
+        skin = img[50:170, 85:175]
+        return {
+            "detected": True,
+            "face_box": {"x": 85, "y": 50, "w": 90, "h": 120},
+            "skin_region": skin,
+            "annotated_b64": _jpeg_data_url(img).split(",", 1)[1],
+            "face_crop_b64": None,
+        }
+
+    monkeypatch.setattr(flask_app_module, "detect_face_and_extract_skin", _mock_detect)
+
+    # 1. Tanpa kertas putih -> ditolak 400 (no_paper)
+    no_paper = np.full((240, 320, 3), (45, 45, 45), dtype=np.uint8)
+    no_paper[50:170, 85:175] = SKIN_BGR
+    bad = client.post(
+        "/api/analyze",
+        json={"image": _jpeg_data_url(no_paper), "in_frame": True},
+    )
+    assert bad.status_code == 400
+    assert json.loads(bad.data)["code"] == "no_paper"
+
+    # 2. Dengan kertas putih di samping wajah -> 200 dan terkalibrasi in_frame
+    warm_bgr, _, paper_norm = _in_frame_scene(cast=(1.0, 0.85, 0.70))
+    ok = client.post(
+        "/api/analyze",
+        json={"image": _jpeg_data_url(warm_bgr), "in_frame": True, "paper_box": paper_norm},
+    )
+    assert ok.status_code == 200, ok.data
+    body = json.loads(ok.data)
+    assert body["lighting"]["calibrated"] is True
+    assert body["lighting"]["mode"] == "in_frame"
+    assert body["lighting"]["paper_box"]["w"] > 0
+    assert 2800 <= body["lighting"]["cct"] <= 5200

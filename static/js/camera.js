@@ -21,8 +21,14 @@
     busy: false,
     raf: null,
     captured: null,
+    paperBox: null,
     analyzing: false,
   };
+
+  // Tata letak panduan viewfinder (koordinat ternormalisasi 0–1):
+  // Wajah di elips kiri-tengah, kertas putih di kotak sisi kanan.
+  const FACE_GUIDE = { cx: 0.37, cy: 0.50, rx: 0.19, ry: 0.35 };
+  const PAPER_GUIDE = { x: 0.64, y: 0.18, w: 0.28, h: 0.64 };
 
   const el = {};
   function refs() {
@@ -148,7 +154,7 @@
     start();
   }
 
-  /** Panduan elips di atas video; berhenti sendiri saat kamera mati. */
+  /** Panduan elips wajah + kotak kertas putih di atas video; berhenti sendiri saat kamera mati. */
   function drawGuide() {
     if (!cam.active || !el.video || !el.overlay) return;
     const width = el.video.clientWidth || 640;
@@ -163,17 +169,66 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const cx = width / 2;
-    const cy = height / 2;
+    const cx = width * FACE_GUIDE.cx;
+    const cy = height * FACE_GUIDE.cy;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, width * 0.22, height * 0.38, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(233,230,223,.55)";
-    ctx.lineWidth = 1;
+    ctx.ellipse(cx, cy, width * FACE_GUIDE.rx, height * FACE_GUIDE.ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(233,230,223,.65)";
+    ctx.lineWidth = 1.25;
     ctx.setLineDash([7, 6]);
     ctx.stroke();
     ctx.setLineDash([]);
 
+    const px = width * PAPER_GUIDE.x;
+    const py = height * PAPER_GUIDE.y;
+    const pw = width * PAPER_GUIDE.w;
+    const ph = height * PAPER_GUIDE.h;
+    ctx.strokeStyle = "rgba(140,220,210,.88)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 5]);
+    ctx.strokeRect(px, py, pw, ph);
+    ctx.setLineDash([]);
+
+    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(233,230,223,.85)";
+    ctx.fillText(CI.t("camera.guide.face"), cx, Math.max(18, cy - height * FACE_GUIDE.ry - 8));
+    ctx.fillStyle = "rgba(140,220,210,.95)";
+    ctx.fillText(CI.t("camera.guide.paper"), px + pw / 2, py + 18);
+
     cam.raf = requestAnimationFrame(drawGuide);
+  }
+
+  /** Petakan kotak panduan viewfinder ke koordinat video asli (memperhitungkan object-fit: cover). */
+  function mapOverlayRectToVideo(rect) {
+    if (!el.video || !el.video.videoWidth || !el.video.videoHeight) return null;
+    const boxW = el.video.clientWidth || 640;
+    const boxH = el.video.clientHeight || 480;
+    const boxAspect = boxW / boxH;
+    const vidAspect = el.video.videoWidth / el.video.videoHeight;
+
+    let visW = 1, visH = 1, offX = 0, offY = 0;
+    if (vidAspect > boxAspect) {
+      visW = boxAspect / vidAspect;
+      offX = (1 - visW) / 2;
+    } else if (vidAspect < boxAspect) {
+      visH = vidAspect / boxAspect;
+      offY = (1 - visH) / 2;
+    }
+
+    let nx = offX + rect.x * visW;
+    const nw = rect.w * visW;
+    const ny = offY + rect.y * visH;
+    const nh = rect.h * visH;
+    if (cam.facing !== "user") {
+      nx = 1 - (nx + nw);
+    }
+    return {
+      x: Math.max(0, Math.min(1, nx)),
+      y: Math.max(0, Math.min(1, ny)),
+      w: Math.max(0.05, Math.min(1, nw)),
+      h: Math.max(0.05, Math.min(1, nh)),
+    };
   }
 
   // ── Frame ────────────────────────────────────────────────────────────────
@@ -198,12 +253,14 @@
   }
 
   function capture() {
+    const paperBox = mapOverlayRectToVideo(PAPER_GUIDE);
     const base64 = grabFrame();
     if (!base64) {
       setStatus(CI.t("cam.notready"), "err");
       return;
     }
     cam.captured = base64;
+    cam.paperBox = paperBox;
     if (el.captureImg) el.captureImg.src = "data:image/jpeg;base64," + base64;
     if (el.captureWrap) el.captureWrap.hidden = false;
     enableAnalyze("Frame siap dicetak — kamera sudah dilepas supaya tidak menyala terus.");
@@ -248,14 +305,20 @@
   async function runRealtime() {
     // Jangan menumpuk permintaan: satu frame bisa lebih lama dari intervalnya.
     if (cam.busy || !cam.active) return;
+    const paperBox = mapOverlayRectToVideo(PAPER_GUIDE);
     const base64 = grabFrame();
     if (!base64) return;
     cam.busy = true;
     try {
-      const data = await CI.analyze(base64);
+      const data = await CI.analyze(base64, { paperBox: paperBox });
       cam.captured = base64;
+      cam.paperBox = paperBox;
       setStatus(CI.t("cam.live.result", { name: data.season ? data.season.name_id : "-" }), "ok");
     } catch (error) {
+      if (error && error.code === "no_paper") {
+        setStatus(CI.t("cam.live.nopaper"));
+        return;
+      }
       setStatus(CI.t("cam.live.stop", { msg: error.message }), "err");
       stopRealtime();
     } finally {
@@ -292,6 +355,7 @@
     try {
       const result = await CI.fileToBase64(file);
       cam.captured = result.base64;
+      cam.paperBox = null;
 
       if (el.uploadImg) el.uploadImg.src = result.preview || "data:image/jpeg;base64," + result.base64;
       if (el.uploadWrap) el.uploadWrap.hidden = false;
@@ -408,7 +472,7 @@
     }, 1200);
 
     try {
-      const data = await CI.analyze(cam.captured);
+      const data = await CI.analyze(cam.captured, { paperBox: cam.paperBox });
       window.clearTimeout(skeletonTimer);
       finishStages();
       App.showResult(data);

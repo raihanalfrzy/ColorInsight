@@ -187,13 +187,22 @@
       body: JSON.stringify(body || {}),
     });
     const data = await res.json().catch(function () { return {}; });
-    if (!res.ok || data.success === false) throw new Error(errorFromResponse(res, data));
+    if (!res.ok || data.success === false) {
+      const err = new Error(errorFromResponse(res, data));
+      if (data && data.code) err.code = data.code;
+      throw err;
+    }
     return data;
   }
 
-  /** Analisis wajah + warna. Satu-satunya tempat yang memanggil /api/analyze. */
-  async function analyze(base64) {
-    const data = await postJson("/api/analyze", { image: "data:image/jpeg;base64," + base64 });
+  /** Analisis wajah + warna dengan kalibrasi kertas putih dalam satu frame. */
+  async function analyze(base64, options) {
+    const payload = {
+      image: "data:image/jpeg;base64," + base64,
+      in_frame: true,
+    };
+    if (options && options.paperBox) payload.paper_box = options.paperBox;
+    const data = await postJson("/api/analyze", payload);
     if (!data.success) throw new Error(data.error || "Analisis gagal.");
     return data;
   }

@@ -21,6 +21,7 @@ import config
 from modules import celebrity_photos, guardrails, lighting, llm, pdf_generator, ratelimit
 from modules.color_classifier import COLOR_DATA, classify_personal_color, extract_skin_color
 from modules.face_analysis import (
+    annotate_paper_box,
     decode_base64_image,
     detect_face_and_extract_skin,
     encode_thumbnail_b64,
@@ -271,16 +272,44 @@ def analyze():
         # 1. Decode base64 → numpy BGR array (dibatasi MAX_IMAGE_SIZE)
         bgr_image = decode_base64_image(image_b64)
 
-        # 1b. Cahaya: kondisi diukur pada frame asli, koreksi dari kalibrasi
-        # kertas putih (kalau ada) diterapkan sebelum wajah dideteksi dan kulit
-        # diambil — supaya angka dan gambar bukti memakai frame yang sama.
+        # 1b. Cahaya: kondisi diukur pada frame asli. Jika mode in-frame aktif,
+        # kertas putih diukur dari foto yang sama (di samping wajah) supaya AWB
+        # kamera identik antara kertas acuan dan kulit wajah.
         light_info = lighting.assess(bgr_image)
-        calib = session.get("light")
-        light_info["calibrated"] = bool(calib)
-        if calib:
-            bgr_image = lighting.apply_gains(bgr_image, calib["gain"])
-            light_info["gain"] = calib["gain"]
-            light_info["cct"] = calib.get("cct")
+        in_frame = bool(data.get("in_frame"))
+        if in_frame:
+            face_probe = detect_face_and_extract_skin(bgr_image)
+            if not face_probe.get("detected") or not face_probe.get("face_box"):
+                logger.info("Analisis ditolak: wajah tidak terdeteksi")
+                return jsonify({
+                    "error": (
+                        "Wajah tidak terdeteksi. Pastikan wajah terlihat jelas, menghadap kamera, "
+                        "dan pencahayaan cukup — lalu coba lagi."
+                    ),
+                    "code": "no_face",
+                }), 422
+            try:
+                in_frame_info = lighting.gains_from_in_frame(
+                    bgr_image,
+                    face_box=face_probe["face_box"],
+                    paper_box=data.get("paper_box"),
+                )
+            except ValueError as e:
+                logger.info("Analisis ditolak: kertas putih in-frame tidak ditemukan")
+                return jsonify({"error": str(e), "code": "no_paper"}), 400
+            bgr_image = lighting.apply_gains(bgr_image, in_frame_info["gain"])
+            light_info["calibrated"] = True
+            light_info["mode"] = "in_frame"
+            light_info["gain"] = in_frame_info["gain"]
+            light_info["cct"] = in_frame_info["cct"]
+            light_info["paper_box"] = in_frame_info["paper_box"]
+        else:
+            calib = session.get("light")
+            light_info["calibrated"] = bool(calib)
+            if calib:
+                bgr_image = lighting.apply_gains(bgr_image, calib["gain"])
+                light_info["gain"] = calib["gain"]
+                light_info["cct"] = calib.get("cct")
 
         # 2. Deteksi wajah dengan OpenCV + ekstrak region kulit.
         # Tanpa wajah tidak ada yang bisa diukur: menebak warna kulit dari
@@ -296,6 +325,10 @@ def analyze():
                 ),
                 "code": "no_face",
             }), 422
+        if in_frame and light_info.get("paper_box"):
+            face_result["annotated_b64"] = annotate_paper_box(
+                face_result["annotated_b64"], light_info["paper_box"]
+            )
         skin_region = face_result["skin_region"]
 
         # 3. Ekstrak warna kulit dominan dari region yang terdeteksi

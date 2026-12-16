@@ -238,7 +238,7 @@
             <canvas id="camera-overlay" aria-hidden="true"></canvas>
             <div class="vf-empty" id="camera-placeholder">
               <svg width="34" height="34" aria-hidden="true"><use href="#i-camera"/></svg>
-              <p><b data-i18n="camera.off.title">Kamera belum menyala</b><span data-i18n="camera.off.body">Izinkan akses kamera, lalu posisikan wajah di dalam bingkai.</span></p>
+              <p><b data-i18n="camera.off.title">Kamera belum menyala</b><span data-i18n="camera.off.body">Izinkan akses kamera, letakkan wajah di elips, dan pegang kertas putih di kotak samping wajah.</span></p>
               <button class="btn-ghost" id="btn-start" data-i18n="camera.start">Nyalakan kamera</button>
             </div>
             <span class="vf-tick tl" aria-hidden="true"></span>
@@ -289,7 +289,7 @@
           <svg width="20" height="20" aria-hidden="true"><use href="#i-shutter"/></svg>
           <span data-i18n="analyze.btn">Cetak hasil</span>
         </button>
-        <p class="act-note" id="analyze-note" data-i18n="analyze.note">Ambil atau pilih satu foto dulu.</p>
+        <p class="act-note" id="analyze-note" data-i18n="analyze.note">Ambil atau pilih foto dengan kertas putih di samping wajah.</p>
       </div>
 
       <aside class="work-margin">
@@ -315,17 +315,12 @@
         </div>
 
         <div class="note-block" id="light-block">
-          <p class="margin-kicker" data-i18n="light.title">Kalibrasi cahaya</p>
+          <p class="margin-kicker" data-i18n="light.title">Kalibrasi cahaya · Wajib</p>
           <p class="margin-note" id="light-status" data-i18n="light.note">
-            Lampu ruangan menggeser warna kulit: lampu kuning membuat semua orang terlihat hangat.
-            Foto selembar kertas putih di bawah cahaya yang sama, lalu server memakai kertas itu
-            sebagai acuan.
+            Pegang selembar kertas putih di samping wajah dalam foto yang sama. Kamera memotret
+            wajah dan kertas dengan keseimbangan warna yang identik sehingga server bisa
+            mengoreksi bias lampu secara konsisten.
           </p>
-          <div class="light-acts">
-            <label class="btn-ghost sm" for="file-light" data-i18n="light.btn">Foto kertas putih</label>
-            <button class="link-quiet" id="btn-light-reset" hidden data-i18n="light.reset">Hapus kalibrasi</button>
-          </div>
-          <input type="file" id="file-light" accept="image/jpeg,image/png,image/webp" hidden>
         </div>
 
         <div class="note-block note-block--quiet">

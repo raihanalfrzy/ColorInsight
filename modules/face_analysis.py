@@ -267,3 +267,37 @@ def encode_thumbnail_b64(bgr_image: np.ndarray, max_side: int = 640, quality: in
     if not ok:
         raise ValueError("gagal mengemas gambar thumbnail")
     return base64.b64encode(buffer.tobytes()).decode("ascii")
+
+
+def annotate_paper_box(annotated_b64: str, paper_box: dict | None) -> str:
+    """Gambar kotak acuan kertas putih pada gambar anotasi hasil analisis."""
+    if not annotated_b64 or not isinstance(paper_box, dict):
+        return annotated_b64
+    try:
+        raw = base64.b64decode(annotated_b64)
+        arr = np.frombuffer(raw, dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            return annotated_b64
+        h_img, w_img = img.shape[:2]
+        x1 = max(0, min(w_img - 2, int(paper_box["x"])))
+        y1 = max(0, min(h_img - 2, int(paper_box["y"])))
+        x2 = max(x1 + 1, min(w_img - 1, int(paper_box["x"] + paper_box["w"])))
+        y2 = max(y1 + 1, min(h_img - 1, int(paper_box["y"] + paper_box["h"])))
+        # Warna pirus-terang (#8CDCD2 → BGR 210, 220, 140) agar kontras dengan kotak wajah merah.
+        color = (210, 220, 140)
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(
+            img,
+            "Kertas",
+            (x1 + 6, max(18, y1 + 20)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            color,
+            1,
+            cv2.LINE_AA,
+        )
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        return base64.b64encode(buf.tobytes()).decode("utf-8") if ok else annotated_b64
+    except Exception:
+        return annotated_b64
